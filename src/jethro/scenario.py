@@ -180,6 +180,7 @@ def _views(engine: Engine) -> dict:
         "mind_undertaken": _ids(engine.project("undertaken", participant="participant-mind")),
         "intent": _ids(engine.project("intent", intent="intent-introduce")),
         "shared": _ids(engine.project("shared")),
+        "involved": _ids(engine.project("involved")),
         "actionable": _ids(engine.project("actionable")),
         "actionable_mind": _ids(engine.project("actionable", participant="participant-mind")),
         "waiting": _ids(engine.project("waiting")),

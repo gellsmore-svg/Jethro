@@ -27,6 +27,54 @@ def main(argv: list[str] | None = None) -> int:
     show = task_sub.add_parser("show")
     show.add_argument("task_id")
 
+    participant = sub.add_parser("participant", help="record a participant")
+    participant_sub = participant.add_subparsers(dest="participant_command", required=True)
+    participant_add = participant_sub.add_parser("add")
+    participant_add.add_argument("participant_id")
+    participant_add.add_argument("name")
+    participant_add.add_argument("kind", choices=["human", "digital_mind", "other"])
+
+    intent = sub.add_parser("intent", help="record an intent")
+    intent_sub = intent.add_subparsers(dest="intent_command", required=True)
+    intent_add = intent_sub.add_parser("add")
+    intent_add.add_argument("intent_id")
+    intent_add.add_argument("statement")
+
+    pertinence = sub.add_parser("pertinence", help="record a contextual pertinence assessment")
+    pertinence.add_argument("task_id")
+    pertinence.add_argument("--status", required=True, choices=["potential", "pertinent", "deferred", "unnecessary"])
+    pertinence.add_argument("--because", required=True)
+    pertinence.add_argument("--scope", default="*")
+    pertinence.add_argument("--participant")
+    pertinence.add_argument("--intent")
+    pertinence.add_argument("--degree")
+
+    undertake = sub.add_parser("undertake", help="record a commitment")
+    undertake.add_argument("task_id")
+    undertake.add_argument("participant_id")
+    undertake.add_argument("--because", required=True)
+
+    begin = sub.add_parser("begin", help="record that a participant began work")
+    begin.add_argument("task_id")
+    begin.add_argument("participant_id")
+    begin.add_argument("--because", required=True)
+
+    realise = sub.add_parser("realise", help="record an explicit outcome")
+    realise.add_argument("task_id")
+    realise.add_argument("--summary", required=True)
+    realise.add_argument("--because", required=True)
+
+    reopen = sub.add_parser("reopen", help="reconsider a realised task")
+    reopen.add_argument("task_id")
+    reopen.add_argument("--because", required=True)
+
+    relate = sub.add_parser("relate", help="record a relationship")
+    relate.add_argument("kind")
+    relate.add_argument("source")
+    relate.add_argument("target")
+    relate.add_argument("--reason", required=True)
+    relate.add_argument("--blocking", action="store_true")
+
     project = sub.add_parser("project", help="print one view")
     project.add_argument("view")
     project.add_argument("--participant")
@@ -76,6 +124,38 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "task" and args.task_command == "show":
             _print(engine.navigate(args.task_id))
+            return 0
+        if args.command == "participant" and args.participant_command == "add":
+            _print(engine.add_participant(args.participant_id, args.name, args.kind))
+            return 0
+        if args.command == "intent" and args.intent_command == "add":
+            _print(engine.add_intent(args.intent_id, args.statement))
+            return 0
+        if args.command == "pertinence":
+            kwargs = {"scope": args.scope, "status": args.status, "because": args.because, "basis": "stated"}
+            if args.participant or args.intent:
+                kwargs.pop("scope")
+                kwargs["participant"] = args.participant
+                kwargs["intent"] = args.intent
+            if args.degree:
+                kwargs["degree"] = args.degree
+            _print(engine.set_pertinence(args.task_id, **kwargs))
+            return 0
+        if args.command == "undertake":
+            _print(engine.undertake(args.task_id, args.participant_id, because=args.because))
+            return 0
+        if args.command == "begin":
+            _print(engine.begin(args.task_id, args.participant_id, because=args.because))
+            return 0
+        if args.command == "realise":
+            _print(engine.record_realisation(args.task_id, summary=args.summary, because=args.because))
+            return 0
+        if args.command == "reopen":
+            _print(engine.reopen(args.task_id, because=args.because))
+            return 0
+        if args.command == "relate":
+            blocking = True if args.blocking else None
+            _print(engine.relate(args.kind, args.source, args.target, reason=args.reason, blocking=blocking))
             return 0
         if args.command == "project":
             _print(engine.project(args.view, participant=args.participant, intent=args.intent))

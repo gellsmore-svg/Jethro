@@ -69,7 +69,7 @@ def test_recommendation_is_not_authority_to_begin(engine):
     assert item["actionability"]["actionable"] is False
     engine.undertake("task-review", "participant-ada", because="Ada takes it.")
     begun = engine.begin("task-review", "participant-ada", because="Ada started.")
-    assert begun["status"] == "begun"
+    assert begun["status"] == "in_progress"
     active = [
         rel for rel in engine.store.load()["relationships"].values()
         if rel["kind"] == "proposed_for" and rel["status"] == "active" and rel["source"] == "task-review"
@@ -84,9 +84,11 @@ def test_shared_task_keeps_both_recommendation_and_commitment(engine):
     engine.set_pertinence("task-slice", scope="*", status="pertinent", because="The slice is in scope.", basis="inferred")
     engine.undertake("task-slice", "participant-mind", because="The mind will implement.")
     engine.propose_for("task-slice", "participant-ada", because="Ada's part is only a suggestion.")
-    unscoped = engine.project("shared")["items"][0]["distinctions"]
+    unscoped = engine.project("pertinent")["items"][0]["distinctions"]
     assert unscoped["recommendation"] is True
     assert unscoped["established_commitment"] is True
+    assert engine.project("shared")["items"] == []
+    assert [item["task_id"] for item in engine.project("involved")["items"]] == ["task-slice"]
     human = engine.project("proposed", participant="participant-ada")["items"][0]["distinctions"]
     assert human["recommendation"] is True
     assert human["established_commitment"] is False
@@ -169,10 +171,13 @@ def test_enables_blocks_only_when_asked_and_part_of_does_not(engine):
     assert {item["task_id"] for item in engine.project("actionable")["items"]} == {
         "task-parent", "task-child", "task-follows",
     }
-    engine.relate("enables", "task-follows", "task-child", reason="This enablement is blocking.", blocking=True)
-    report = engine.navigate("task-follows")["actionability"]
-    assert report["actionable"] is False
-    assert report["waiting"] is True
+    engine.relate("enables", "task-follows", "task-child", reason="This enablement is a prerequisite of the child.", blocking=True)
+    follows = engine.navigate("task-follows")["actionability"]
+    child = engine.navigate("task-child")
+    assert follows["actionable"] is True
+    assert child["actionability"]["actionable"] is False
+    assert child["actionability"]["waiting"] is True
+    assert child["dependencies"][0]["task_id"] == "task-follows"
     with pytest.raises(JethroError) as raised:
         engine.relate("depends_on", "task-child", "task-parent", reason="No.", blocking=False)
     assert raised.value.code == "relation.blocking"
@@ -188,7 +193,7 @@ def test_navigation_card_exposes_the_public_fields(engine):
     engine.set_pertinence("task-write", scope="*", status="pertinent", because="Needed.", basis="stated")
     card = engine.navigate("task-write", participant="participant-ada")
     assert missing_navigation_fields(card) == []
-    assert card["schema"] == "jethro.navigation.v1"
+    assert card["schema"] == "jethro.navigation.v2"
     assert card["purpose"][0]["intent_id"] == "intent-ship"
     assert card["arose_from"][0]["circumstance_id"] == "circumstance-reading"
     assert card["actionability"]["actionable"] is False
@@ -202,9 +207,10 @@ def test_store_round_trip_and_rejection(tmp_path):
     store = JsonStore(path)
     engine = Engine(store, clock=lambda: "2026-12-24T00:00:00+00:00")
     engine.add_task("Persist me.", task_id="task-kept", basis="stated", origin="Recorded.")
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    assert raw["schema"] == empty_workspace()["schema"]
-    assert path.read_text(encoding="utf-8").endswith("\n")
+    text = path.read_text(encoding="utf-8")
+    assert text.endswith("\n")
+    assert json.loads(text.splitlines()[0])["schema"] == "jethro.journal.v1"
+    assert JsonStore(path).load()["schema"] == empty_workspace()["schema"]
     reloaded = Engine(JsonStore(path), clock=lambda: "2026-12-24T00:00:01+00:00")
     assert reloaded.get_task("task-kept")["statement"] == "Persist me."
     returned = store.load()
@@ -213,6 +219,29 @@ def test_store_round_trip_and_rejection(tmp_path):
     path.write_text('{"schema": "other"}\n', encoding="utf-8")
     with pytest.raises(ValueError):
         JsonStore(path).load()
+
+
+def test_torn_journal_tail_is_not_a_commit(tmp_path):
+    from jethro.engine import Engine
+
+    path = tmp_path / "workspace.json"
+    engine = Engine(JsonStore(path), clock=lambda: "2026-12-24T00:00:00+00:00")
+    engine.add_task("Keep me.", task_id="task-kept", basis="stated", origin="Recorded.")
+    committed = path.stat().st_size
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write('{"revision":99,"upserts":{"tasks":{"task-lost":{')
+    reloaded = JsonStore(path)
+    assert "task-kept" in reloaded.load()["tasks"]
+    assert "task-lost" not in reloaded.load()["tasks"]
+    Engine(reloaded, clock=lambda: "2026-12-24T00:00:01+00:00").add_task(
+        "After the tear.", task_id="task-next", basis="stated", origin="Recovered.",
+    )
+    restored = JsonStore(path).load()
+    assert "task-kept" in restored["tasks"]
+    assert "task-next" in restored["tasks"]
+    assert "task-lost" not in restored["tasks"]
+    assert path.stat().st_size > committed
+    assert path.read_bytes().endswith(b"\n")
 
 
 def test_changes_need_a_reason_and_a_real_endpoint(engine):

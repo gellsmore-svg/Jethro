@@ -7,3 +7,4 @@ dist/
 build/
 .scl/lock
 *.json.tmp
+*.json.lock

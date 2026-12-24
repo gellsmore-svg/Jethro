@@ -1,12 +1,16 @@
 """Purposeful views over the relational workspace.
 
-Membership is computed. It is not a copy of the task. Every item carries the
-reasons it appears and the flags that separate an existing task, an inferred
-potential, a recommendation and a commitment.
+Membership is computed. It is not a copy of the task. Pertinence is resolved
+for the context being asked about. An assessment made for one intent or one
+participant does not answer a question about another.
+
+Pertinence, commitment, execution and outcome standing stay separate. A view
+may show more than one of them at once.
 """
 
 from __future__ import annotations
 
+from collections import defaultdict
 from typing import Any
 
 from jethro.errors import JethroError
@@ -19,6 +23,7 @@ def project(
     *,
     participant: str | None = None,
     intent: str | None = None,
+    circumstances: list[str] | None = None,
     limit: int = 50,
 ) -> dict[str, Any]:
     if view not in VIEWS:
@@ -27,45 +32,67 @@ def project(
         raise JethroError("projection.limit", "limit must be at least 1")
     if view == "intent" and not intent:
         raise JethroError("projection.intent", "the intent view needs an intent id")
-    if view in {"proposed", "undertaken"} and not participant:
+    if view in {"proposed", "undertaken", "attention"} and not participant:
         raise JethroError("projection.participant", f"the {view} view needs a participant id")
 
     if view == "recent":
-        items = _recent(workspace, participant, limit)
+        items = _recent(workspace, participant, intent, circumstances, limit)
     else:
+        index = _Index(workspace)
         chosen = []
         for task in workspace["tasks"].values():
-            reasons = _reasons(workspace, task, view, participant, intent)
+            reasons = _reasons(workspace, task, view, participant, intent, circumstances, index)
             if reasons:
-                chosen.append(_item(workspace, task, reasons, participant))
+                chosen.append(_item(workspace, task, reasons, participant, intent, circumstances, index))
         chosen.sort(key=lambda item: item["task_id"])
         items = chosen[:limit]
     return {
-        "schema": "jethro.projection.v1",
+        "schema": "jethro.projection.v2",
         "view": view,
         "participant": participant,
         "intent": intent,
+        "circumstances": list(circumstances or []),
         "items": items,
     }
 
 
-def explain(workspace: dict[str, Any], task_id: str, participant: str | None = None) -> dict[str, Any]:
+def explain(
+    workspace: dict[str, Any],
+    task_id: str,
+    participant: str | None = None,
+    intent: str | None = None,
+    circumstances: list[str] | None = None,
+    index: "_Index | None" = None,
+) -> dict[str, Any]:
     task = workspace["tasks"].get(task_id)
     if task is None:
         raise JethroError("task.missing", f"unknown task {task_id}")
-    status = effective_status(workspace, task_id, participant)
-    realised = _realised(workspace, task_id)
-    undertaken = _party(workspace, task_id, "undertaken_by")
-    unmet = [dep for dep in blocking_dependencies(workspace, task_id) if not dep["met"]]
+    status, pertinence = resolve_pertinence(
+        workspace, task_id, participant, intent, circumstances, index=index,
+    )
+    outcome = outcome_standing(workspace, task_id)
+    realised = outcome == "realised"
+    undertaken = _party(workspace, task_id, "undertaken_by", index)
+    unmet = [dep for dep in _dependencies(workspace, task_id, index) if not dep["met"]]
+    cycle_source = index.cycles if index is not None else blocking_cycles(workspace)
+    cycles = [cycle for cycle in cycle_source if task_id in cycle["path"]]
     because: list[str] = []
     actionable = True
     waiting = False
-    if status != "pertinent":
+    if pertinence["unresolved"]:
+        actionable = False
+        because.append("pertinence assessments in this context disagree")
+    elif status != "pertinent":
         actionable = False
         because.append(f"pertinence is {status or 'unset'}")
-    if realised:
+    if outcome == "realised":
         actionable = False
-        because.append("the outcome is already recorded as realised")
+        because.append("the current outcome standing is realised")
+    elif outcome == "superseded":
+        actionable = False
+        because.append("the task has been superseded")
+    elif outcome == "under_reconsideration":
+        because.append("a previous realisation is being reconsidered")
     if participant:
         if participant not in undertaken:
             actionable = False
@@ -73,9 +100,14 @@ def explain(workspace: dict[str, Any], task_id: str, participant: str | None = N
     elif not undertaken:
         actionable = False
         because.append("no participant has undertaken this task")
-    if unmet:
+    if cycles:
         actionable = False
-        waiting = status == "pertinent" and not realised
+        waiting = False
+        for cycle in cycles:
+            because.append("blocking cycle: " + " -> ".join(cycle["path"]))
+    elif unmet:
+        actionable = False
+        waiting = status == "pertinent" and outcome not in {"realised", "superseded"}
         for dep in unmet:
             because.append(_waiting_text(workspace, dep))
     if actionable:
@@ -86,61 +118,329 @@ def explain(workspace: dict[str, Any], task_id: str, participant: str | None = N
         "deferred": status == "deferred",
         "unnecessary": status == "unnecessary",
         "pertinence": status,
+        "pertinence_detail": pertinence,
         "realised": realised,
+        "outcome": outcome,
+        "dependency_dissonance": cycles,
         "because": because,
     }
 
 
-def effective_status(workspace: dict[str, Any], task_id: str, participant: str | None = None) -> str | None:
-    rows = [
-        row for row in workspace["pertinences"].values()
-        if row["active"] and row["task_id"] == task_id
-    ]
-    if participant:
-        specific = [row for row in rows if row["scope"] == participant]
-        if specific:
-            return specific[-1]["status"]
-        shared = [row for row in rows if row["scope"] == "*"]
-        return shared[-1]["status"] if shared else None
-    statuses = {row["status"] for row in rows}
-    for candidate in ("pertinent", "deferred", "potential", "unnecessary"):
-        if candidate in statuses:
-            return candidate
-    return None
+def resolve_pertinence(
+    workspace: dict[str, Any],
+    task_id: str,
+    participant: str | None = None,
+    intent: str | None = None,
+    circumstances: list[str] | None = None,
+    index: "_Index | None" = None,
+) -> tuple[str | None, dict[str, Any]]:
+    """The assessments that answer this context, most specific first.
+
+    An assessment constrained to a different participant, intent or set of
+    circumstances does not apply. Equally specific assessments that disagree
+    stay unresolved rather than preferring pertinent.
+    """
+    if index is not None:
+        rows = index.pertinences.get(task_id, [])
+    else:
+        rows = [
+            row for row in workspace["pertinences"].values()
+            if row["active"] and row["task_id"] == task_id
+        ]
+    applicable = []
+    for row in rows:
+        context = _context_of(row, workspace)
+        if _applies(context, participant, intent, circumstances):
+            applicable.append((_specificity(context), row, context))
+    if not applicable:
+        return None, {
+            "status": None,
+            "assessments": [],
+            "unresolved": False,
+            "because": "no pertinence is recorded",
+        }
+    best = max(item[0] for item in applicable)
+    chosen = [item for item in applicable if item[0] == best]
+    statuses = {row["status"] for _, row, _ in chosen}
+    unresolved = len(statuses) > 1
+    status = None if unresolved else next(iter(statuses))
+    assessments = []
+    for _, row, context in sorted(chosen, key=lambda item: item[1]["id"]):
+        assessments.append({
+            "id": row["id"],
+            "scope": row["scope"],
+            "status": row["status"],
+            "because": row["because"],
+            "basis": row["basis"],
+            "context": context,
+            "respects": dict(row.get("respects") or {}),
+            "degree": row.get("degree"),
+            "evidence": list(row.get("evidence") or []),
+        })
+    because = "assessments disagree" if unresolved else assessments[-1]["because"]
+    return status, {
+        "status": status,
+        "assessments": assessments,
+        "unresolved": unresolved,
+        "because": because,
+    }
+
+
+def effective_status(
+    workspace: dict[str, Any],
+    task_id: str,
+    participant: str | None = None,
+    intent: str | None = None,
+    circumstances: list[str] | None = None,
+    index: "_Index | None" = None,
+) -> str | None:
+    status, _detail = resolve_pertinence(
+        workspace, task_id, participant, intent, circumstances, index=index,
+    )
+    return status
+
+
+def outcome_standing(workspace: dict[str, Any], task_id: str) -> str:
+    record = workspace["realisations"].get(task_id)
+    if not record:
+        return "open"
+    return record.get("status") or "open"
+
+
+def established_outcome(workspace: dict[str, Any], task_id: str) -> bool:
+    """True only while the current standing is realised.
+
+    A historical realisation that is under reconsideration does not satisfy
+    a blocking dependency.
+    """
+    return outcome_standing(workspace, task_id) == "realised"
 
 
 def blocking_dependencies(workspace: dict[str, Any], task_id: str) -> list[dict[str, Any]]:
+    """Prerequisites of this task.
+
+    ``depends_on`` points from the dependent task to its prerequisite.
+    A blocking ``enables`` points from the prerequisite to the task it enables,
+    which is the inverse direction and the same blocking effect.
+    """
+    return _dependencies(workspace, task_id, None)
+
+
+def _dependencies(workspace: dict[str, Any], task_id: str, index: "_Index | None") -> list[dict[str, Any]]:
+    if index is not None:
+        found = []
+        for prerequisite, rel in index.deps.get(task_id, []):
+            found.append({
+                "relationship_id": rel["id"],
+                "kind": rel["kind"],
+                "task_id": prerequisite,
+                "met": established_outcome(workspace, prerequisite),
+                "reason": rel["reason"],
+            })
+        return found
     found = []
-    for rel in _active(workspace, source=task_id):
-        if rel["kind"] != "depends_on" and not (rel["kind"] == "enables" and rel.get("blocking")):
+    for rel in _active(workspace):
+        if rel["kind"] == "depends_on" and rel["source"] == task_id and _blocks(rel):
+            prerequisite = rel["target"]
+        elif rel["kind"] == "enables" and rel["target"] == task_id and _blocks(rel):
+            prerequisite = rel["source"]
+        else:
             continue
-        target = rel["target"]
         found.append({
             "relationship_id": rel["id"],
             "kind": rel["kind"],
-            "task_id": target,
-            "met": _realised(workspace, target),
+            "task_id": prerequisite,
+            "met": established_outcome(workspace, prerequisite),
             "reason": rel["reason"],
         })
     return found
 
 
-def distinctions(workspace: dict[str, Any], task: dict[str, Any], participant: str | None) -> dict[str, bool]:
+def blocking_edges(workspace: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
+    """Active blocking edges as (dependent, prerequisite, relationship)."""
+    edges = []
+    for rel in _active(workspace):
+        if rel["kind"] == "depends_on" and _blocks(rel):
+            edges.append((rel["source"], rel["target"], rel))
+        elif rel["kind"] == "enables" and _blocks(rel):
+            edges.append((rel["target"], rel["source"], rel))
+    return edges
+
+
+def blocking_cycles(workspace: dict[str, Any]) -> list[dict[str, Any]]:
+    """Cycles of simultaneously active blocking edges.
+
+    Iterative structure, non-blocking enablement and inactive conditional
+    edges are not edges of this graph, so they are not reported as deadlocks.
+    """
+    graph: dict[str, list[str]] = {}
+    relationship_ids: dict[tuple[str, str], str] = {}
+    for dependent, prerequisite, rel in blocking_edges(workspace):
+        graph.setdefault(dependent, []).append(prerequisite)
+        relationship_ids[(dependent, prerequisite)] = rel["id"]
+    return _cycles_from(graph, relationship_ids)
+
+
+def _cycles_from(graph: dict[str, list[str]], relationship_ids: dict[tuple[str, str], str]) -> list[dict[str, Any]]:
+    cycles: list[list[str]] = []
+    visiting: set[str] = set()
+    visited: set[str] = set()
+    stack: list[str] = []
+
+    def walk(node: str) -> None:
+        visiting.add(node)
+        stack.append(node)
+        for nxt in graph.get(node, []):
+            if nxt in visiting:
+                start = stack.index(nxt)
+                cycles.append(stack[start:] + [nxt])
+            elif nxt not in visited:
+                walk(nxt)
+        stack.pop()
+        visiting.remove(node)
+        visited.add(node)
+
+    for node in list(graph):
+        if node not in visited:
+            walk(node)
+    unique = []
+    seen: set[tuple[str, ...]] = set()
+    for path in cycles:
+        body = path[:-1]
+        if not body:
+            continue
+        start = min(range(len(body)), key=lambda index: body[index])
+        canon = tuple(body[start:] + body[:start])
+        if canon in seen:
+            continue
+        seen.add(canon)
+        ids = []
+        paired = list(canon) + [canon[0]]
+        for left, right in zip(paired, paired[1:]):
+            ids.append(relationship_ids.get((left, right)))
+        unique.append({
+            "path": list(canon) + [canon[0]],
+            "relationship_ids": ids,
+            "reason": "these blocking relationships are active together",
+        })
+    return unique
+
+
+def standing_of(
+    workspace: dict[str, Any],
+    task_id: str,
+    participant: str | None = None,
+    intent: str | None = None,
+    circumstances: list[str] | None = None,
+    index: "_Index | None" = None,
+    report: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Several aspects at once. This is not a single state machine."""
+    status, pertinence = resolve_pertinence(
+        workspace, task_id, participant, intent, circumstances, index=index,
+    )
+    outcome = outcome_standing(workspace, task_id)
+    proposed = _party(workspace, task_id, "proposed_for", index)
+    undertaken = _party(workspace, task_id, "undertaken_by", index)
+    if index is not None:
+        executions = list(index.executions.get(task_id, []))
+    else:
+        executions = [
+            row for row in workspace["executions"].values()
+            if row["task_id"] == task_id and row.get("status") != "finished"
+        ]
+    if participant:
+        executions = [row for row in executions if row["participant_id"] == participant]
+        recommended = participant in proposed and participant not in undertaken
+        committed = participant in undertaken
+    else:
+        recommended = bool(proposed - undertaken)
+        committed = bool(undertaken)
+    if report is None:
+        report = explain(workspace, task_id, participant, intent, circumstances, index=index)
+    current = executions[-1]["status"] if executions else None
+    labels: list[str] = []
+    if status == "potential":
+        labels.append("potentially pertinent")
+    if status == "pertinent":
+        labels.append("pertinent")
+    if status == "unnecessary":
+        labels.append("unnecessary")
+    if status == "deferred":
+        labels.append("deferred")
+    if recommended:
+        labels.append("recommended")
+    if committed:
+        labels.append("undertaken")
+    if len(undertaken) >= 2:
+        labels.append("shared commitment")
+    if current == "in_progress":
+        labels.append("currently in progress")
+    if current == "paused":
+        labels.append("paused")
+    if report["waiting"]:
+        labels.append("waiting on dependency")
+    if outcome == "under_reconsideration":
+        labels.append("subject to reconsideration")
+    if outcome == "realised":
+        labels.append("realised")
+    if outcome == "superseded":
+        labels.append("superseded")
+    if report["dependency_dissonance"]:
+        labels.append("dependency dissonance")
+    ready = (
+        committed
+        and status == "pertinent"
+        and outcome in {"open", "under_reconsideration"}
+        and current is None
+        and not report["waiting"]
+        and not report["dependency_dissonance"]
+        and not pertinence["unresolved"]
+    )
+    if ready:
+        labels.append("ready to begin")
+    attention = _attention(labels)
+    commitment = "none"
+    if committed and len(undertaken) >= 2 and not participant:
+        commitment = "shared"
+    elif committed:
+        commitment = "undertaken"
+    elif recommended:
+        commitment = "recommended"
+    execution = current or ("ready" if ready else "not_started")
+    return {
+        "pertinence": status,
+        "commitment": commitment,
+        "execution": execution,
+        "outcome": outcome,
+        "labels": labels,
+        "attention": attention,
+        "respects": _respects(pertinence),
+        "degree": _degree(pertinence),
+    }
+
+
+def distinctions(
+    workspace: dict[str, Any],
+    task: dict[str, Any],
+    participant: str | None,
+    index: "_Index | None" = None,
+) -> dict[str, bool]:
     """Keep recommendation and commitment independent.
 
     For one participant they describe that participant. With no participant,
     a task can be both: one person has undertaken it while another has only
     been recommended it.
     """
-    proposed = _party(workspace, task["id"], "proposed_for")
-    undertaken = _party(workspace, task["id"], "undertaken_by")
+    proposed = _party(workspace, task["id"], "proposed_for", index)
+    undertaken = _party(workspace, task["id"], "undertaken_by", index)
     if participant:
         recommended = participant in proposed and participant not in undertaken
         committed = participant in undertaken
     else:
         recommended = bool(proposed - undertaken)
         committed = bool(undertaken)
-    status = effective_status(workspace, task["id"], participant)
+    status = effective_status(workspace, task["id"], participant, index=index)
     return {
         "existing_task": True,
         "inferred_potential": task["basis"] == "inferred" and status == "potential" and not committed,
@@ -149,63 +449,97 @@ def distinctions(workspace: dict[str, Any], task: dict[str, Any], participant: s
     }
 
 
-def _reasons(workspace, task, view, participant, intent) -> list[dict[str, str]]:
+def _reasons(workspace, task, view, participant, intent, circumstances, index: "_Index") -> list[dict[str, str]]:
     task_id = task["id"]
-    status = effective_status(workspace, task_id, participant)
+    status = effective_status(workspace, task_id, participant, intent, circumstances, index=index)
     if view == "pertinent":
         if status != "pertinent":
             return []
-        return [{"code": "pertinent", "text": _pertinence_text(workspace, task_id, participant)}]
+        return [{"code": "pertinent", "text": _pertinence_text(workspace, task_id, participant, intent, circumstances, index)}]
     if view == "proposed":
-        rel = _one(workspace, "proposed_for", task_id, participant)
+        rel = _one(workspace, "proposed_for", task_id, participant, index)
         if rel is None:
             return []
         return [{"code": "proposed", "text": rel["reason"]}]
     if view == "undertaken":
-        rel = _one(workspace, "undertaken_by", task_id, participant)
+        rel = _one(workspace, "undertaken_by", task_id, participant, index)
         if rel is None:
             return []
         return [{"code": "undertaken", "text": rel["reason"]}]
     if view == "intent":
-        rel = _one(workspace, "serves_intent", task_id, intent)
+        rel = _one(workspace, "serves_intent", task_id, intent, index)
         if rel is None or status != "pertinent":
             return []
         return [{"code": "serves_intent", "text": rel["reason"]}]
     if view == "shared":
-        people = sorted(_party(workspace, task_id, "proposed_for") | _party(workspace, task_id, "undertaken_by"))
+        people = sorted(_party(workspace, task_id, "undertaken_by", index))
         if len(people) < 2:
             return []
-        return [{"code": "shared_participants", "text": "participants: " + ", ".join(people)}]
+        return [{"code": "shared_commitment", "text": "undertaken by: " + ", ".join(people)}]
+    if view == "involved":
+        people = sorted(
+            _party(workspace, task_id, "proposed_for", index) | _party(workspace, task_id, "undertaken_by", index)
+        )
+        if len(people) < 2:
+            return []
+        return [{"code": "involved_participants", "text": "participants: " + ", ".join(people)}]
     if view == "actionable":
-        report = explain(workspace, task_id, participant)
+        report = explain(workspace, task_id, participant, intent, circumstances, index=index)
         if not report["actionable"]:
             return []
         return [{"code": "actionable", "text": report["because"][-1]}]
     if view == "waiting":
-        report = explain(workspace, task_id, participant)
+        report = explain(workspace, task_id, participant, intent, circumstances, index=index)
         if not report["waiting"]:
             return []
         return [{"code": "waiting_on_dependency", "text": text} for text in report["because"] if text.startswith("waiting")]
     if view == "deferred":
         if status != "deferred":
             return []
-        return [{"code": "deferred", "text": _pertinence_text(workspace, task_id, participant)}]
+        return [{"code": "deferred", "text": _pertinence_text(workspace, task_id, participant, intent, circumstances, index)}]
     if view == "unnecessary":
         if status != "unnecessary":
             return []
-        return [{"code": "unnecessary", "text": _pertinence_text(workspace, task_id, participant)}]
+        return [{"code": "unnecessary", "text": _pertinence_text(workspace, task_id, participant, intent, circumstances, index)}]
+    if view == "attention":
+        standing = standing_of(workspace, task_id, participant, intent, circumstances, index=index)
+        if not standing["attention"]:
+            return []
+        return [{"code": "attention", "text": ", ".join(standing["labels"])}]
+    if view == "ready":
+        standing = standing_of(workspace, task_id, participant, intent, circumstances, index=index)
+        if "ready to begin" not in standing["labels"]:
+            return []
+        return [{"code": "ready", "text": "undertaken, pertinent, and not waiting"}]
+    if view == "in_progress":
+        standing = standing_of(workspace, task_id, participant, intent, circumstances, index=index)
+        if "currently in progress" not in standing["labels"]:
+            return []
+        return [{"code": "in_progress", "text": "work is in progress"}]
+    if view == "reconsideration":
+        if outcome_standing(workspace, task_id) != "under_reconsideration":
+            return []
+        return [{"code": "reconsideration", "text": "a previous realisation is being reconsidered"}]
+    if view == "superseded":
+        if outcome_standing(workspace, task_id) != "superseded":
+            return []
+        return [{"code": "superseded", "text": "a successor or an explicit supersession replaced this task"}]
     return []
 
 
-def _item(workspace, task, reasons, participant) -> dict[str, Any]:
-    report = explain(workspace, task["id"], participant)
+def _item(workspace, task, reasons, participant, intent, circumstances, index: "_Index | None" = None) -> dict[str, Any]:
+    report = explain(workspace, task["id"], participant, intent, circumstances, index=index)
+    standing = standing_of(
+        workspace, task["id"], participant, intent, circumstances, index=index, report=report,
+    )
     return {
-        "schema": "jethro.projected-task.v1",
+        "schema": "jethro.projected-task.v2",
         "task_id": task["id"],
         "statement": task["statement"],
         "basis": task["basis"],
         "reasons": reasons,
-        "distinctions": distinctions(workspace, task, participant),
+        "distinctions": distinctions(workspace, task, participant, index),
+        "standing": standing,
         "actionability": {
             "actionable": report["actionable"],
             "waiting": report["waiting"],
@@ -216,7 +550,8 @@ def _item(workspace, task, reasons, participant) -> dict[str, Any]:
     }
 
 
-def _recent(workspace, participant, limit) -> list[dict[str, Any]]:
+def _recent(workspace, participant, intent, circumstances, limit) -> list[dict[str, Any]]:
+    index = _Index(workspace)
     grouped: dict[str, list[dict[str, str]]] = {}
     order: list[str] = []
     for event in reversed(workspace["events"]):
@@ -239,7 +574,7 @@ def _recent(workspace, participant, limit) -> list[dict[str, Any]]:
     items = []
     for task_id in order:
         task = workspace["tasks"][task_id]
-        items.append(_item(workspace, task, grouped[task_id], participant))
+        items.append(_item(workspace, task, grouped[task_id], participant, intent, circumstances, index))
     return items
 
 
@@ -257,18 +592,11 @@ def _event_concerns(workspace, event, participant) -> bool:
     )
 
 
-def _pertinence_text(workspace, task_id, participant) -> str:
-    rows = [
-        row for row in workspace["pertinences"].values()
-        if row["active"] and row["task_id"] == task_id
-    ]
-    if participant:
-        specific = [row for row in rows if row["scope"] == participant]
-        rows = specific or [row for row in rows if row["scope"] == "*"]
-    if not rows:
-        return "no pertinence is recorded"
-    row = rows[-1]
-    return row["because"]
+def _pertinence_text(workspace, task_id, participant, intent, circumstances, index: "_Index | None" = None) -> str:
+    _status, detail = resolve_pertinence(
+        workspace, task_id, participant, intent, circumstances, index=index,
+    )
+    return detail["because"]
 
 
 def _waiting_text(workspace, dep) -> str:
@@ -279,19 +607,52 @@ def _waiting_text(workspace, dep) -> str:
     return f"waiting on {target}{who}: {statement}"
 
 
-def _realised(workspace, task_id) -> bool:
-    record = workspace["realisations"].get(task_id)
-    return bool(record and record.get("status") == "realised")
-
-
-def _party(workspace, task_id, kind) -> set[str]:
+def _party(workspace, task_id, kind, index: "_Index | None" = None) -> set[str]:
+    if index is not None:
+        return {rel["target"] for rel in index.by_source.get((kind, task_id), ())}
     return {rel["target"] for rel in _active(workspace, kind=kind, source=task_id)}
 
 
-def _one(workspace, kind, source, target):
+def _one(workspace, kind, source, target, index: "_Index | None" = None):
+    if index is not None:
+        for rel in index.by_source.get((kind, source), ()):
+            if rel["target"] == target:
+                return rel
+        return None
     for rel in _active(workspace, kind=kind, source=source, target=target):
         return rel
     return None
+
+
+class _Index:
+    """Facts grouped once so a view does not rescan the workspace per task."""
+
+    def __init__(self, workspace: dict[str, Any]):
+        self.pertinences: dict[str, list] = defaultdict(list)
+        for row in workspace["pertinences"].values():
+            if row["active"]:
+                self.pertinences[row["task_id"]].append(row)
+        self.by_source: dict[tuple[str, str], list] = defaultdict(list)
+        self.deps: dict[str, list[tuple[str, dict]]] = defaultdict(list)
+        graph: dict[str, list[str]] = {}
+        relationship_ids: dict[tuple[str, str], str] = {}
+        for rel in workspace["relationships"].values():
+            if rel["status"] != "active":
+                continue
+            self.by_source[(rel["kind"], rel["source"])].append(rel)
+            if rel["kind"] == "depends_on" and _blocks(rel):
+                self.deps[rel["source"]].append((rel["target"], rel))
+                graph.setdefault(rel["source"], []).append(rel["target"])
+                relationship_ids[(rel["source"], rel["target"])] = rel["id"]
+            elif rel["kind"] == "enables" and _blocks(rel):
+                self.deps[rel["target"]].append((rel["source"], rel))
+                graph.setdefault(rel["target"], []).append(rel["source"])
+                relationship_ids[(rel["target"], rel["source"])] = rel["id"]
+        self.cycles = _cycles_from(graph, relationship_ids)
+        self.executions: dict[str, list] = defaultdict(list)
+        for row in workspace["executions"].values():
+            if row.get("status") != "finished":
+                self.executions[row["task_id"]].append(row)
 
 
 def _active(workspace, *, kind=None, source=None, target=None):
@@ -307,3 +668,82 @@ def _active(workspace, *, kind=None, source=None, target=None):
             continue
         found.append(rel)
     return found
+
+
+def _blocks(rel: dict[str, Any]) -> bool:
+    if not rel.get("blocking"):
+        return False
+    detail = rel.get("detail") or {}
+    if detail.get("active") is False:
+        return False
+    return True
+
+
+def _context_of(row: dict[str, Any], workspace: dict[str, Any]) -> dict[str, Any]:
+    if row.get("context"):
+        context = row["context"]
+        return {
+            "participant": context.get("participant"),
+            "intent": context.get("intent"),
+            "circumstances": list(context.get("circumstances") or []),
+        }
+    scope = row.get("scope") or "*"
+    if scope == "*":
+        return {"participant": None, "intent": None, "circumstances": []}
+    if scope in workspace.get("participants", {}):
+        return {"participant": scope, "intent": None, "circumstances": []}
+    if scope in workspace.get("intents", {}):
+        return {"participant": None, "intent": scope, "circumstances": []}
+    return {"participant": None, "intent": None, "circumstances": []}
+
+
+def _applies(context, participant, intent, circumstances) -> bool:
+    query = set(circumstances or [])
+    named = set(context["circumstances"])
+    if context["participant"] and participant is None:
+        return False
+    if context["participant"] and context["participant"] != participant:
+        return False
+    if context["intent"] and intent is None:
+        return False
+    if context["intent"] and context["intent"] != intent:
+        return False
+    if named and not query:
+        return False
+    if named and not named <= query:
+        return False
+    return True
+
+
+def _specificity(context) -> int:
+    return int(bool(context["participant"])) + int(bool(context["intent"])) + int(bool(context["circumstances"]))
+
+
+def _attention(labels: list[str]) -> bool:
+    if "currently in progress" in labels:
+        return True
+    blocked = {"unnecessary", "superseded", "deferred", "paused", "waiting on dependency", "potentially pertinent"}
+    if any(label in blocked for label in labels) and "subject to reconsideration" not in labels:
+        return False
+    if "ready to begin" in labels:
+        return True
+    if "subject to reconsideration" in labels and "undertaken" in labels:
+        return True
+    if "recommended" in labels and "pertinent" in labels and "waiting on dependency" not in labels:
+        return True
+    return False
+
+
+def _respects(pertinence: dict[str, Any]) -> dict[str, str]:
+    merged: dict[str, str] = {}
+    for assessment in pertinence["assessments"]:
+        for key, value in assessment["respects"].items():
+            merged.setdefault(key, value)
+    return merged
+
+
+def _degree(pertinence: dict[str, Any]) -> str | None:
+    for assessment in pertinence["assessments"]:
+        if assessment.get("degree"):
+            return assessment["degree"]
+    return None

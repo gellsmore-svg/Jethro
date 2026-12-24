@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from jethro.errors import JethroError
-from jethro.projection import blocking_dependencies, explain
+from jethro.projection import blocking_cycles, blocking_dependencies, explain, standing_of
 
 
 def card(workspace: dict[str, Any], task_id: str, *, participant: str | None = None) -> dict[str, Any]:
@@ -22,6 +22,7 @@ def card(workspace: dict[str, Any], task_id: str, *, participant: str | None = N
     purposes = []
     arose = []
     participants = []
+    contributions = []
     related = []
     processes = []
     evidence = []
@@ -50,6 +51,15 @@ def card(workspace: dict[str, Any], task_id: str, *, participant: str | None = N
                 "role": "undertaken" if rel["kind"] == "undertaken_by" else "proposed",
                 "reason": rel["reason"],
             })
+        elif rel["kind"] == "contributes_as" and direction == "out":
+            person = workspace["participants"].get(other)
+            contributions.append({
+                "participant_id": other,
+                "name": None if person is None else person["name"],
+                "mode": (rel.get("detail") or {}).get("mode"),
+                "purpose": (rel.get("detail") or {}).get("purpose"),
+                "reason": rel["reason"],
+            })
         elif rel["kind"] == "realised_by" and direction == "out":
             processes.append(_process(workspace, rel))
         elif rel["kind"] == "evidenced_by" and direction == "out":
@@ -75,13 +85,68 @@ def card(workspace: dict[str, Any], task_id: str, *, participant: str | None = N
             "status": row["status"],
             "basis": row["basis"],
             "because": row["because"],
+            "context": row.get("context"),
+            "respects": dict(row.get("respects") or {}),
+            "degree": row.get("degree"),
+            "evidence": list(row.get("evidence") or []),
+            "active": True,
         }
         for row in workspace["pertinences"].values()
         if row["active"] and row["task_id"] == task_id
     ]
     history = [event for event in workspace["events"] if event.get("task_id") == task_id]
+    realisation = workspace["realisations"].get(task_id)
+    successors = [
+        rel["source"] for rel in rels
+        if rel["kind"] == "succeeds" and rel["target"] == task_id and rel["source"] != task_id
+    ]
+    predecessors = [
+        rel["target"] for rel in rels
+        if rel["kind"] == "succeeds" and rel["source"] == task_id
+    ]
+    recurrence = [
+        rel["target"] for rel in rels if rel["kind"] == "instance_of" and rel["source"] == task_id
+    ]
+    executions = [
+        {
+            "id": row["id"],
+            "participant_id": row["participant_id"],
+            "status": row["status"],
+            "contribution": row.get("contribution"),
+            "purpose": row.get("purpose"),
+            "redundancy": row.get("redundancy"),
+            "because": row.get("because"),
+            "at": row.get("at"),
+        }
+        for row in workspace["executions"].values()
+        if row.get("task_id") == task_id
+    ]
+    conditions = [
+        {
+            "id": condition["id"],
+            "effect": condition["effect"],
+            "scope": condition["scope"],
+            "status": condition["status"],
+            "when": condition["when"],
+            "recurring": bool(condition.get("recurring")),
+            "because": condition["because"],
+        }
+        for condition in workspace["conditions"].values()
+        if condition["task_id"] == task_id
+    ]
+    dissonance = [cycle for cycle in blocking_cycles(workspace) if task_id in cycle["path"]]
+    dissonance += [
+        {
+            "id": row["id"],
+            "path": row["path"],
+            "status": row["status"],
+            "reason": row["reason"],
+        }
+        for row in workspace.get("dissonances", {}).values()
+        if task_id in (row.get("path") or [])
+    ]
     return {
-        "schema": "jethro.navigation.v1",
+        "schema": "jethro.navigation.v2",
         "task": {
             "id": task["id"],
             "statement": task["statement"],
@@ -90,14 +155,26 @@ def card(workspace: dict[str, Any], task_id: str, *, participant: str | None = N
         },
         "purpose": purposes,
         "participants": participants,
+        "contributions": contributions,
         "related_tasks": related,
         "realising_process": processes[0] if processes else None,
         "realising_processes": processes,
         "dependencies": blocking_dependencies(workspace, task_id),
         "enabling": enabling,
         "pertinence": pertinence,
+        "standing": standing_of(workspace, task_id, participant),
+        "executions": executions,
         "actionability": explain(workspace, task_id, participant),
         "history": history,
+        "historical_outcomes": list((realisation or {}).get("history") or []),
+        "succession": {
+            "predecessors": predecessors,
+            "successors": successors,
+            "recurrence": recurrence,
+            "reopened": (realisation or {}).get("status") == "under_reconsideration",
+        },
+        "conditions": conditions,
+        "dependency_dissonance": dissonance,
         "evidence": evidence,
         "arose_from": arose,
     }

@@ -33,7 +33,8 @@ def test_projections_update_without_losing_tasks():
     assert _set(before["intent"]) == {
         "task-draft-spec", "task-review-spec", "task-implement", "task-market-scan",
     }
-    assert before["shared"] == ["task-implement"]
+    assert before["shared"] == []
+    assert before["involved"] == ["task-implement"]
     assert before["actionable"] == ["task-draft-spec"]
     assert before["actionable_mind"] == ["task-draft-spec"]
     assert _set(before["waiting"]) == {"task-review-spec", "task-implement"}
@@ -61,10 +62,12 @@ def test_projections_update_without_losing_tasks():
     }
     assert after["human_undertaken"] == []
     assert _set(after["intent"]) == {
-        "task-draft-spec", "task-review-spec", "task-implement", "task-announce", "task-name-product",
+        "task-draft-spec", "task-review-spec", "task-implement", "task-announce",
     }
+    assert "task-name-product" not in after["intent"]
     assert "task-market-scan" not in after["intent"]
-    assert after["shared"] == ["task-implement"]
+    assert after["shared"] == []
+    assert after["involved"] == ["task-implement"]
     assert after["actionable"] == []
     assert _set(after["waiting"]) == {"task-implement", "task-announce"}
     assert after["deferred"] == []

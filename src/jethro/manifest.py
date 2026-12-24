@@ -11,7 +11,9 @@ from jethro import __version__
 
 _DESCRIPTION = (
     "Relational task projection. The caller supplies facts. "
-    "A recommendation is not a commitment, and a process run is not an outcome."
+    "Pertinence is relative to an intent, a participant and the applicable circumstances. "
+    "A recommendation is not a commitment. A contribution does not create a second task. "
+    "A process run is not an outcome. Reopening a task keeps the earlier realisation."
 )
 
 
@@ -61,7 +63,7 @@ _CAPABILITIES = (
     ),
     (
         "project_tasks",
-        "Return one purposeful view. Each item names the reasons it appears.",
+        "Return one purposeful view for a participant, an intent, or both. Each item names why it appears, including attention, standing and relative pertinence.",
         {"type": "object", "properties": {"view": {"type": "string"}, "participant": {"type": "string"}},
          "required": ["view"]},
         ["task", "projection"],
