@@ -1,0 +1,388 @@
+{
+  "title": "Propose the Jethro product IOMR",
+  "changes": [
+    {
+      "op": "capture_source",
+      "source": {
+        "alias": "boundary",
+        "path": "docs/responsibility-boundary.md",
+        "ref": "responsibility-boundary@jethro-0.1.0"
+      },
+      "content": "# Responsibility boundary\n\nJethro represents, relates and projects tasks.\n\nThe purpose is the effective, contextual distribution and coordination of work between independently acting participants. Jethro is not a task list, a workflow engine, a calendar, or a job queue. It keeps what is to be accomplished, why, by whom, in what context, and how those tasks relate.\n\n## Supplier responsibilities\n\nThese distinctions follow the contracts inspected for version 0.1.0. A sentence here is not a claim that a supplier does something its code does not do.\n\nSCL represents intentions and desired outcomes. Jethro may cite an intention. It does not author or approve an SCL model.\n\nAbigail determines cognitive pertinence and develops understanding of what may need to happen. Jethro consumes explicit contextual inputs. It does not infer tasks and it does not call a model.\n\nJethro represents, relates and projects tasks.\n\nDeborah represents processes that realise tasks. Jethro references a Deborah process, a named step, a connected set of steps, or one instance of a process. It does not keep a second copy of the process flow. A task may also be an action with no process.\n\nHoglah executes queued model jobs. A completed model job is evidence a caller may record. It is not, by itself, realisation of a task outcome. Jethro does not queue jobs and does not call a model.\n\nTirzah supplies semantic persistence and retrieval. Jethro can ground a workspace in Tirzah's experimental consumer. It does not ask Tirzah to define a task, and it does not use Tirzah work records as tasks.\n\n## Separate facts\n\nPertinence, commitment and execution are separate facts.\n\nA recommendation is not a commitment.\n\nAn inferred task is not authority to take an external action.\n\nA completed process walk is not an outcome.\n\nA task may be potentially pertinent, pertinent, proposed for a participant, undertaken, begun, realised, deferred, or unnecessary. These are different facts. They are not stages of one universal sequence. The only authority rule in this version is that work begins for a participant only after that participant has undertaken the task. There is no further approval gate.\n\nThe observable result is that the same task can be retrieved in more than one projection, and a caller can tell a recommendation from a commitment and a process walk from an outcome.\n\n## Identity\n\nA task keeps its identity when its wording changes, when the view that shows it changes, when its participants change, when its process binding changes, and when its current projection changes. Jethro does not store a priority or a deadline on the task. The same task may serve more than one intention and more than one participant. Showing it in several views does not duplicate it. Decomposition into parts is optional.\n\n## What this version does not do\n\nJethro does not run unattended and does not schedule model calls. It does not decide that a human has accepted a recommendation. A caller may record an event, including a dated one, as the circumstance that makes a task pertinent. The date is not a property of the task.\n\nJethro does not treat a recommendation, an inference, or a completed process walk as authority to act or as realisation of an outcome.\n\nThis document is the source for the initial product IOMR. The proposal that cites it is unapproved.\n"
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "intent-coordinate-independent-participants",
+        "type": "Intent",
+        "name": "Coordinate independent participants",
+        "description": "Distribute and coordinate work between independently acting participants, keeping what is to be accomplished, why, by whom, in what context, and how the tasks relate.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "stated",
+          "evidence": [
+            "boundary:knowledge/sources/boundary.md#Jethro represents, relates and projects tasks."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "outcome-distinguishable-task-facts",
+        "type": "Outcome",
+        "name": "Task facts are distinguishable",
+        "description": "The observable result is that the same task can be retrieved in more than one projection, and a caller can tell a recommendation from a commitment and a process walk from an outcome.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "stated",
+          "measure": "The same task id is present in more than one projection, and a caller can distinguish a recommendation, a commitment and a process walk.",
+          "evidence": [
+            "boundary:knowledge/sources/boundary.md#The observable result is that the same task can be retrieved in more than one projection, and a caller can tell a recommendation from a commitment and a process walk from an outcome."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "model-project-tasks",
+        "type": "Model",
+        "name": "Project tasks",
+        "description": "A human participant and a digital participant supply facts. Jethro records the task and returns a projection. This interaction is an inference from the responsibility boundary, not a claim that a human authored it.",
+        "status": "proposed",
+        "interaction": [
+          "human-system"
+        ],
+        "steps": [
+          {
+            "name": "state-intention",
+            "from": "actor-human-participant",
+            "to": "system-jethro",
+            "message": "The human states an intention and may later undertake a task."
+          },
+          {
+            "name": "record-recommendation",
+            "from": "actor-digital-participant",
+            "to": "system-jethro",
+            "message": "The digital participant records a task and a recommendation."
+          },
+          {
+            "name": "return-projection",
+            "from": "system-jethro",
+            "to": "actor-human-participant",
+            "message": "Jethro returns a projection that keeps the task identity and the reason it appears."
+          }
+        ],
+        "metadata": {
+          "basis": "inferred",
+          "inference": "The boundary assigns fact-recording and projection to Jethro and leaves understanding to Abigail. The three steps are the smallest interaction that delivers the outcome. The inference is not a human authorship claim.",
+          "evidence": [
+            "boundary:knowledge/sources/boundary.md#Jethro represents, relates and projects tasks."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-stable-task-identity",
+        "type": "Requirement",
+        "name": "Stable task identity",
+        "description": "The system SHALL keep one task identity when the wording, the participants, the process binding or the projection changes.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "derived",
+          "acceptance": "Given one task, when its statement, participant or process binding changes, then retrieval returns the same id and the history contains the change.",
+          "evidence": [
+            "boundary:knowledge/sources/boundary.md#A task keeps its identity when its wording changes, when the view that shows it changes, when its participants change, when its process binding changes, and when its current projection changes."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-separate-facts",
+        "type": "Requirement",
+        "name": "Separate facts",
+        "description": "The system SHALL keep pertinence, participant commitment and execution as separate facts.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "derived",
+          "acceptance": "Given a recommendation to a participant, when begin is called for that participant, then the call is refused until that participant undertakes the task.",
+          "evidence": [
+            "boundary:knowledge/sources/boundary.md#Pertinence, commitment and execution are separate facts."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-projection-reasons",
+        "type": "Requirement",
+        "name": "Projection reasons",
+        "description": "The system SHALL state why a task appears in a projection.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "derived",
+          "acceptance": "Given a view that contains a task, when the projection is read, then that item carries a non-empty reason and the flags that separate an existing task, an inference, a recommendation and a commitment.",
+          "evidence": [
+            "boundary:knowledge/sources/boundary.md#The observable result is that the same task can be retrieved in more than one projection, and a caller can tell a recommendation from a commitment and a process walk from an outcome."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-conditional-process-structure",
+        "type": "Requirement",
+        "name": "Conditional process structure",
+        "description": "The system SHALL NOT copy a Deborah conditional, iterative or parallel child into an unconditional task dependency.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "derived",
+          "acceptance": "Given the shape-specification process, when it is loaded, then the only accepted depends_on edge is the nested plain step, and the decision, loop and parallel children are recorded as structure rather than as dependencies.",
+          "evidence": [
+            "boundary:knowledge/sources/boundary.md#It does not keep a second copy of the process flow."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "actor-human-participant",
+        "type": "Actor",
+        "name": "Human participant",
+        "description": "A person who can be recommended a task and who undertakes one only by an explicit commitment.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "stated",
+          "evidence": [
+            "boundary:knowledge/sources/boundary.md#A recommendation is not a commitment."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "actor-digital-participant",
+        "type": "Actor",
+        "name": "Digital participant",
+        "description": "A digital mind that may identify a task and undertake one. Identification is not authority to act for someone else.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "stated",
+          "evidence": [
+            "boundary:knowledge/sources/boundary.md#An inferred task is not authority to take an external action."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "system-jethro",
+        "type": "System",
+        "name": "Jethro",
+        "description": "The system that records tasks, relationships and projections. It does not infer tasks and it does not call a model.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "stated",
+          "evidence": [
+            "boundary:knowledge/sources/boundary.md#Jethro represents, relates and projects tasks."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "decision-no-implied-authority",
+        "type": "Decision",
+        "name": "No implied authority",
+        "description": "Jethro does not treat a recommendation, an inference, or a completed process walk as authority to act or as realisation of an outcome.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "stated",
+          "evidence": [
+            "boundary:knowledge/sources/boundary.md#Jethro does not treat a recommendation, an inference, or a completed process walk as authority to act or as realisation of an outcome."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "outcome-distinguishable-task-facts-delivers-intent-coordinate-independent-participants",
+        "type": "delivers",
+        "from": "outcome-distinguishable-task-facts",
+        "to": "intent-coordinate-independent-participants",
+        "rationale": "The distinguishable task facts are what fulfil coordinating independent participants."
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "model-project-tasks-serves-outcome-distinguishable-task-facts",
+        "type": "serves",
+        "from": "model-project-tasks",
+        "to": "outcome-distinguishable-task-facts",
+        "rationale": "Projecting tasks is the interaction that makes those facts observable."
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-stable-task-identity-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-stable-task-identity",
+        "to": "model-project-tasks",
+        "rationale": "The requirement constrains the projection interaction."
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-separate-facts-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-separate-facts",
+        "to": "model-project-tasks",
+        "rationale": "The requirement constrains the projection interaction."
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-projection-reasons-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-projection-reasons",
+        "to": "model-project-tasks",
+        "rationale": "The requirement constrains the projection interaction."
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-conditional-process-structure-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-conditional-process-structure",
+        "to": "model-project-tasks",
+        "rationale": "The requirement constrains the projection interaction."
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "model-project-tasks-involves-actor-human-participant",
+        "type": "involves",
+        "from": "model-project-tasks",
+        "to": "actor-human-participant",
+        "rationale": "The human participant supplies intentions and commitments to the projection interaction."
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "model-project-tasks-involves-actor-digital-participant",
+        "type": "involves",
+        "from": "model-project-tasks",
+        "to": "actor-digital-participant",
+        "rationale": "The digital participant supplies identified tasks and recommendations to the projection interaction."
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "model-project-tasks-involves-system-jethro",
+        "type": "involves",
+        "from": "model-project-tasks",
+        "to": "system-jethro",
+        "rationale": "Jethro is the system that records the facts and returns the projection."
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "decision-no-implied-authority-constrains-model-project-tasks",
+        "type": "constrains",
+        "from": "decision-no-implied-authority",
+        "to": "model-project-tasks",
+        "rationale": "The interaction must not treat a recommendation, an inference or a process walk as authority or as an outcome."
+      }
+    },
+    {
+      "op": "add_question",
+      "question": {
+        "ID": "OQ-001",
+        "Question": "Should unscoped pertinence prefer any scope that is pertinent, or only the shared scope?",
+        "Context": "A participant-specific pertinent fact currently makes unscoped views, including the intent view, treat the task as pertinent while another participant still sees the shared potential fact.",
+        "Raised by": "Grok",
+        "Date raised": "2026-12-24",
+        "Status": "open",
+        "Risk Level": "Medium",
+        "Owner": "Jethro",
+        "Blocks": "intent-coordinate-independent-participants",
+        "Resolution": "unresolved",
+        "Evidence": "boundary:knowledge/sources/boundary.md#Pertinence, commitment and execution are separate facts."
+      }
+    },
+    {
+      "op": "add_question",
+      "question": {
+        "ID": "OQ-002",
+        "Question": "Should enables ever block action, or should blocking stay only on depends_on?",
+        "Context": "enables blocks only when the caller sets blocking. The default does not block. It is unresolved whether a blocking enablement is a real distinction or a second way to say depends_on.",
+        "Raised by": "Grok",
+        "Date raised": "2026-12-24",
+        "Status": "open",
+        "Risk Level": "Medium",
+        "Owner": "Jethro",
+        "Blocks": "model-project-tasks",
+        "Resolution": "unresolved",
+        "Evidence": "boundary:knowledge/sources/boundary.md#Pertinence, commitment and execution are separate facts."
+      }
+    },
+    {
+      "op": "add_question",
+      "question": {
+        "ID": "OQ-003",
+        "Question": "Should a changed process digest rebind a task automatically, or only when a caller rebinds it?",
+        "Context": "Jethro stores a consumer SHA-256 because a Deborah PROCESS export revision stays 1. rebind_process is explicit, so an unnoticed revision leaves the previous binding in place.",
+        "Raised by": "Grok",
+        "Date raised": "2026-12-24",
+        "Status": "open",
+        "Risk Level": "Medium",
+        "Owner": "Jethro",
+        "Blocks": "requirement-conditional-process-structure",
+        "Resolution": "unresolved",
+        "Evidence": "boundary:knowledge/sources/boundary.md#Pertinence, commitment and execution are separate facts."
+      }
+    },
+    {
+      "op": "add_question",
+      "question": {
+        "ID": "OQ-004",
+        "Question": "Should an unnecessary prerequisite release tasks that depend on it?",
+        "Context": "depends_on is met only by an explicit realisation. Marking the prerequisite unnecessary leaves the depender waiting, which may be wrong when that prerequisite can no longer be realised.",
+        "Raised by": "Grok",
+        "Date raised": "2026-12-24",
+        "Status": "open",
+        "Risk Level": "Medium",
+        "Owner": "Jethro",
+        "Blocks": "model-project-tasks",
+        "Resolution": "unresolved",
+        "Evidence": "boundary:knowledge/sources/boundary.md#Pertinence, commitment and execution are separate facts."
+      }
+    }
+  ],
+  "base_revision": "11e1714b6dfc577fa207ebf08deb9cd9e231112961e2bf5b2a95f4d7dd2f94af",
+  "origin": "ai-inferred",
+  "author": "Grok",
+  "state": "proposed",
+  "id": "proposal-e5c02ff6d7ed1908160a2de5"
+}

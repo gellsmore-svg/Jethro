@@ -1,0 +1,15 @@
+PROCESS ShapeSpecification (INPUT: aim; OUTPUT: specification)
+  1. <gather> Gather the stated aim. [CODE, DETERMINISTIC]
+  2. <decide-shape> Choose how broad the slice should be. [HUMAN, GATED]
+     DECISION [ON: slice-breadth]
+     2.1. <narrow> Narrow the slice. [CODE, DETERMINISTIC]
+     2.2. <broaden> Broaden the slice. [HUMAN, GATED]
+  3. <draft> Draft the specification. [LLM, STOCHASTIC]
+     ITERATE [UNTIL: draft-accepted; MAX: 4]
+     3.1. <revise-draft> Revise the draft. [LLM, STOCHASTIC]
+  4. <review-pair> Review the draft independently. [CODE, DETERMINISTIC]
+     PARALLEL
+     4.1. <human-pass> Read the draft as the human. [HUMAN]
+     4.2. <mind-pass> Read the draft as the digital mind. [CODE, DETERMINISTIC]
+  5. <record> Record the specification. [CODE, DETERMINISTIC]
+     5.1. <file-record> File the specification record. [CODE, DETERMINISTIC]

@@ -1,0 +1,94 @@
+"""Capability manifest for discovery.
+
+Built with Keturah when that package is importable, using its current
+manifest contract. The dict is the same shape either way. Listing a
+capability does not authorise a call, and nothing here runs unattended.
+"""
+
+from __future__ import annotations
+
+from jethro import __version__
+
+_DESCRIPTION = (
+    "Relational task projection. The caller supplies facts. "
+    "A recommendation is not a commitment, and a process run is not an outcome."
+)
+
+
+def build_manifest() -> dict:
+    try:
+        from keturah import capability, manifest
+    except ImportError:
+        return _plain()
+    built = manifest(
+        "jethro",
+        version=__version__,
+        description=_DESCRIPTION,
+        capabilities=[capability(name, description, input_schema=inputs, output_schema=_OBJECT, tags=tags)
+                      for name, description, inputs, tags in _CAPABILITIES],
+    )
+    return built.to_dict()
+
+
+def _plain() -> dict:
+    return {
+        "schema_version": "1.0",
+        "product": "jethro",
+        "version": __version__,
+        "description": _DESCRIPTION,
+        "capabilities": [
+            {
+                "name": name,
+                "description": description,
+                "kind": "tool",
+                "input_schema": inputs,
+                "output_schema": _OBJECT,
+                "tags": tags,
+            }
+            for name, description, inputs, tags in _CAPABILITIES
+        ],
+    }
+
+
+_OBJECT = {"type": "object"}
+
+_CAPABILITIES = (
+    (
+        "inspect_task",
+        "Return the public navigation card for one existing task.",
+        {"type": "object", "properties": {"task_id": {"type": "string"}}, "required": ["task_id"]},
+        ["task", "navigation"],
+    ),
+    (
+        "project_tasks",
+        "Return one purposeful view. Each item names the reasons it appears.",
+        {"type": "object", "properties": {"view": {"type": "string"}, "participant": {"type": "string"}},
+         "required": ["view"]},
+        ["task", "projection"],
+    ),
+    (
+        "relate_tasks",
+        "Record a relationship supplied by the caller. This does not execute either task.",
+        {"type": "object", "properties": {
+            "kind": {"type": "string"}, "source": {"type": "string"}, "target": {"type": "string"},
+            "reason": {"type": "string"},
+        }, "required": ["kind", "source", "target", "reason"]},
+        ["task", "relationship"],
+    ),
+    (
+        "record_commitment",
+        "Record that a participant has undertaken a task. A proposal alone is refused as authority to begin.",
+        {"type": "object", "properties": {
+            "task_id": {"type": "string"}, "participant_id": {"type": "string"}, "because": {"type": "string"},
+        }, "required": ["task_id", "participant_id", "because"]},
+        ["task", "commitment"],
+    ),
+    (
+        "record_realisation",
+        "Record that the caller judges the task outcome to hold. A completed process run does not do this.",
+        {"type": "object", "properties": {
+            "task_id": {"type": "string"}, "summary": {"type": "string"}, "because": {"type": "string"},
+        }, "required": ["task_id", "summary", "because"]},
+        ["task", "realisation"],
+    ),
+)

@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jethro"
+version = "0.1.0"
+description = "Relational task projection and coordination for independently acting human and digital participants."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{name = "gellsmore-svg"}]
+keywords = ["tasks", "coordination", "projection", "iomr"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+jethro = "jethro.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/gellsmore-svg/Jethro"
+Repository = "https://github.com/gellsmore-svg/Jethro"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
