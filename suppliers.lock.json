@@ -1,0 +1,26 @@
+{
+  "schema": "jethro.suppliers.v1",
+  "suppliers": {
+    "deborah": {
+      "repository": "https://github.com/gellsmore-svg/Deborah.git",
+      "revision": "3ed16f73e481feb20d360b199bb15182722e1b5c",
+      "pull_request": "https://github.com/gellsmore-svg/Deborah/pull/27"
+    },
+    "tirzah": {
+      "repository": "https://github.com/gellsmore-svg/tirzah.git",
+      "revision": "05ca2893932f8398981b346dbc3f4af5849149da",
+      "pull_request": "https://github.com/gellsmore-svg/tirzah/pull/95"
+    },
+    "keturah": {
+      "repository": "https://github.com/gellsmore-svg/Keturah.git",
+      "revision": "5ccecc39c7fe5d367a8d7372d4c6603f321abe13",
+      "note": "Discovery manifest only. The Keturah repository is not modified."
+    },
+    "scl": {
+      "repository": "https://github.com/gellsmore-svg/SCL.git",
+      "revision": "fe09d756be392a8a5284615d0cc6a8f75478946f",
+      "runtime": false,
+      "note": "Product IOMR tooling. Not imported by the Jethro runtime."
+    }
+  }
+}

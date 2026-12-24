@@ -1,9 +1,10 @@
 """Bind Jethro tasks to Deborah processes without copying the process.
 
-Structure comes from the parsed Cairn document. ``document_to_plan`` is still
-called, and its ``depends_on`` edges are accepted only where they are not a
-flattened branch, loop or parallel body. A plan dictionary that already uses
-Deborah's step constructs is read the same way.
+A document is parsed, then exported. When the export carries ``control``,
+containment and reading order are taken from that export. An older export
+that still flattens control into ``depends_on`` is read from the AST, and
+those edges are not copied as task dependencies. A plan dictionary is read
+the same way: ``control`` when it is present, otherwise the step construct.
 """
 
 from __future__ import annotations
@@ -27,6 +28,13 @@ _GAPS = [
     "StubHandler withholds a verdict only when the exported construct is DECISION or cognition is decide. A PROCESS step tagged HUMAN or GATED is exported as construct STEP, with the tag folded into the action. The stub then reports that step completed. Jethro does not read that completion as a human commitment or an outcome.",
 ]
 
+_CONTROL_GAPS = [
+    "Sibling reading_order is not an execution dependency. Ready steps are still released in synthetic id order, so s10 can run before s2. Jethro does not copy that order into depends_on.",
+    "Plan step ids stay synthetic. source_step, name and step_ref are the stable handles. BINDS tokens are stored and not resolved.",
+    "definition_ref identifies the exported plan revision. Jethro also records a consumer sha256 of the source text. Rebinding stays explicit.",
+    "A stub walk sets establishes_outcome and performed_by_human to false. A skipped human step and a completed walk are execution evidence, not realisation of the task outcome.",
+]
+
 
 def load_document(text: str, *, source_label: str) -> dict[str, Any]:
     deborah = _deborah()
@@ -37,10 +45,7 @@ def load_document(text: str, *, source_label: str) -> dict[str, Any]:
             "deborah.invalid",
             "Deborah rejected the document: " + "; ".join([*document.parse_errors, *grammar_errors]),
         )
-    try:
-        plan = deborah.document_to_plan(document)
-    except ValueError as exc:
-        raise JethroError("deborah.invalid", str(exc)) from exc
+    plan = _export_plan(deborah, document, text)
     plan_errors = deborah.validate_plan(plan, profile="full")
     if plan_errors:
         raise JethroError("deborah.invalid", "plan export is not conformant: " + "; ".join(plan_errors))
@@ -98,7 +103,7 @@ def _definition(plan, structure, *, source_label, source_text, grammar_errors, p
     steps = []
     for step in plan.get("steps") or []:
         name = step.get("name")
-        steps.append({
+        row = {
             "id": step.get("id"),
             "name": name,
             "name_stable": isinstance(name, str) and bool(name),
@@ -106,7 +111,11 @@ def _definition(plan, structure, *, source_label, source_text, grammar_errors, p
             "action": step.get("action"),
             "depends_on": list(step.get("depends_on") or []),
             "binds": list(step.get("binds") or []),
-        })
+        }
+        for key in ("source_step", "containment", "reading_order", "dependency_basis", "step_ref", "control"):
+            if key in step:
+                row[key] = step[key]
+        steps.append(row)
     return {
         "source_label": source_label,
         "content_sha256": digest,
@@ -120,7 +129,8 @@ def _definition(plan, structure, *, source_label, source_text, grammar_errors, p
         "plan_errors": plan_errors,
         "deborah_version": getattr(deborah, "__version__", None),
         "conformance_version": getattr(deborah, "CONFORMANCE_VERSION", None),
-        "gaps": list(_GAPS),
+        "definition_ref": plan.get("definition_ref"),
+        "gaps": _gaps(plan),
     }
 
 
@@ -185,6 +195,8 @@ def _from_ast(process, plan) -> dict[str, Any]:
 
 def _from_plan(plan) -> dict[str, Any]:
     steps = [step for step in plan.get("steps") or [] if isinstance(step, dict)]
+    if any(isinstance(step.get("control"), dict) for step in steps):
+        return _from_controlled_plan(plan, steps)
     by_id = {step.get("id"): step for step in steps}
     edges = []
     suppressed = []
@@ -218,6 +230,76 @@ def _from_plan(plan) -> dict[str, Any]:
     ]
     reading = [{"id": step.get("id"), "name": step.get("name")} for step in steps]
     return _structure(plan.get("plan_id"), edges, suppressed, groups, [], reading)
+
+
+def _from_controlled_plan(plan, steps) -> dict[str, Any]:
+    """Read containment and control. An absent depends_on edge stays absent."""
+    by_id = {step.get("id"): step for step in steps}
+    edges = []
+    members: dict[str, list[str]] = {}
+    kinds: dict[str, str] = {}
+    for step in steps:
+        parent_id = step.get("containment")
+        parent = by_id.get(parent_id)
+        kind = str(((parent or {}).get("control") or {}).get("kind") or "")
+        own_kind = str((step.get("control") or {}).get("kind") or "")
+        if own_kind != "unresolved":
+            for dep in step.get("depends_on") or []:
+                if dep == parent_id:
+                    continue
+                other = by_id.get(dep)
+                edges.append({
+                    "source": step.get("id"),
+                    "target": dep,
+                    "source_name": step.get("name"),
+                    "target_name": None if other is None else other.get("name"),
+                    "kind": "depends_on",
+                    "accepted": True,
+                    "detail": {"source": "deborah.plan.depends_on"},
+                })
+        if not parent_id:
+            continue
+        common = {
+            "source": step.get("id"),
+            "target": parent_id,
+            "source_name": step.get("name"),
+            "target_name": None if parent is None else parent.get("name"),
+        }
+        edges.append({**common, "kind": "part_of", "accepted": True, "detail": {"composition": True}})
+        if kind == "conditional":
+            edges.append({
+                **common, "kind": "conditional_branch", "accepted": True,
+                "detail": {"condition": _control_modifier(parent, "ON"), "exclusive": None},
+            })
+            members.setdefault(parent_id, []).append(step.get("id"))
+            kinds[parent_id] = "conditional"
+        elif kind == "iterative":
+            edges.append({
+                **common, "kind": "iterates_with", "accepted": True,
+                "detail": {
+                    "until": _control_modifier(parent, "UNTIL"),
+                    "max": _control_modifier(parent, "MAX"),
+                    "base": _control_modifier(parent, "BASE"),
+                },
+            })
+            members.setdefault(parent_id, []).append(step.get("id"))
+            kinds[parent_id] = "iterative"
+        elif kind == "parallel":
+            members.setdefault(parent_id, []).append(step.get("id"))
+            kinds[parent_id] = "independent"
+        elif kind == "unresolved":
+            continue
+        elif step.get("dependency_basis") == "containment" or parent_id in (step.get("depends_on") or []):
+            edges.append({**common, "kind": "depends_on", "accepted": True, "detail": {"source": "deborah.plan.containment"}})
+    groups = [
+        {"kind": kinds.get(parent, "independent"), "parent": parent, "members": kids}
+        for parent, kids in members.items()
+    ]
+    reading = [
+        {"id": step.get("id"), "name": step.get("name")}
+        for step in sorted(steps, key=lambda item: (item.get("reading_order") is None, item.get("reading_order") or 0, str(item.get("id"))))
+    ]
+    return _structure(plan.get("plan_id"), edges, [], groups, [], reading)
 
 
 def _structure(process_name, edges, suppressed, groups, gaps, reading=None) -> dict[str, Any]:
@@ -272,6 +354,42 @@ def _modifier(node, key: str) -> str | None:
 def _canonical_plan(plan: dict) -> str:
     import json
     return json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _export_plan(deborah, document, text: str):
+    export = deborah.document_to_plan
+    try:
+        import inspect
+        parameters = inspect.signature(export).parameters
+    except (TypeError, ValueError):
+        parameters = {}
+    try:
+        if "source_text" in parameters:
+            return export(document, source_text=text)
+        return export(document)
+    except ValueError as exc:
+        raise JethroError("deborah.invalid", str(exc)) from exc
+
+
+def _gaps(plan) -> list[str]:
+    steps = [step for step in plan.get("steps") or [] if isinstance(step, dict)]
+    if any(isinstance(step.get("control"), dict) for step in steps):
+        return list(_CONTROL_GAPS)
+    return list(_GAPS)
+
+
+def _control_modifier(step, key: str) -> str | None:
+    if not isinstance(step, dict):
+        return None
+    control = step.get("control") or {}
+    parsed = control.get("modifiers") or {}
+    if isinstance(parsed, dict) and parsed.get(key):
+        return parsed[key]
+    for line in control.get("lines") or []:
+        for modifier in line.get("modifiers") or []:
+            if isinstance(modifier, str) and modifier.upper().startswith(key + ":"):
+                return modifier.split(":", 1)[1].strip()
+    return None
 
 
 def _deborah():

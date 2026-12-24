@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("deborah")
+pytestmark = pytest.mark.integration
 
 from jethro.deborah_adapter import accepted_edges, load_document, load_plan, run_definition
 from jethro.errors import JethroError
@@ -64,18 +64,30 @@ def test_process_document_keeps_control_structure():
     assert {edge["source_name"] for edge in _kinds(definition, "part_of")} == {
         "narrow", "broaden", "revise-draft", "human-pass", "mind-pass", "file-record",
     }
-    reasons = " ".join(edge["reason"] for edge in definition["structure"]["suppressed_plan_dependencies"])
-    assert "DECISION" in reasons
-    assert "loop" in reasons
-    assert "PARALLEL" in reasons
     assert {group["kind"] for group in definition["structure"]["groups"]} == {"conditional", "iterative", "independent"}
     sibling = [edge for edge in accepted_edges(definition) if edge["kind"] == "depends_on" and edge["source_name"] == "draft"]
     assert sibling == []
     assert definition["plan_revision"] == 1
     assert definition["process_name"] == "ShapeSpecification"
     assert definition["content_sha256"]
-    assert any("depends_on" in gap for gap in definition["gaps"])
-    assert any("StubHandler" in gap for gap in definition["gaps"])
+    exported = {step["name"]: step for step in definition["plan"]["steps"]}
+    if isinstance(exported["decide-shape"].get("control"), dict):
+        assert exported["decide-shape"]["control"]["kind"] == "conditional"
+        assert exported["narrow"]["depends_on"] == []
+        assert exported["file-record"]["dependency_basis"] == "containment"
+        assert exported["file-record"]["containment"]
+        assert definition["structure"]["suppressed_plan_dependencies"] == []
+        assert definition["definition_ref"] == definition["plan"]["definition_ref"]
+        assert definition["plan"]["content_sha256"] == definition["content_sha256"]
+        assert not any("copies every nested step" in gap for gap in definition["gaps"])
+        assert any("synthetic id" in gap for gap in definition["gaps"])
+    else:
+        reasons = " ".join(edge["reason"] for edge in definition["structure"]["suppressed_plan_dependencies"])
+        assert "DECISION" in reasons
+        assert "loop" in reasons
+        assert "PARALLEL" in reasons
+        assert any("depends_on" in gap for gap in definition["gaps"])
+        assert any("StubHandler" in gap for gap in definition["gaps"])
 
 
 def test_plan_dict_respects_constructs_and_does_not_invent_sequence():
@@ -136,17 +148,73 @@ def test_plan_dict_respects_constructs_and_does_not_invent_sequence():
     assert parallel["structure"]["groups"][0]["kind"] == "independent"
     assert set(parallel["structure"]["groups"][0]["members"]) == {"human", "mind"}
 
+    controlled = load_plan(
+        _plan([
+            {
+                "id": "choose",
+                "name": "choose",
+                "action": "Choose.",
+                "construct": "STEP",
+                "status": "pending",
+                "depends_on": [],
+                "reading_order": 0,
+                "control": {
+                    "kind": "conditional",
+                    "construct": "STEP",
+                    "resolved": True,
+                    "lines": [{"construct": "DECISION", "text": "", "modifiers": ["ON: slice-breadth"]}],
+                    "modifiers": {"ON": "slice-breadth"},
+                },
+            },
+            {
+                "id": "narrow",
+                "name": "narrow",
+                "action": "Narrow.",
+                "construct": "STEP",
+                "status": "pending",
+                "depends_on": [],
+                "containment": "choose",
+                "reading_order": 0,
+                "control": {"kind": "step", "construct": "STEP", "resolved": True, "lines": [], "modifiers": {}},
+            },
+            {
+                "id": "hold",
+                "name": "hold",
+                "action": "Hold.",
+                "construct": "AWAIT",
+                "status": "pending",
+                "depends_on": ["choose"],
+                "reading_order": 1,
+                "control": {"kind": "unresolved", "construct": "AWAIT", "resolved": False, "lines": [], "modifiers": {}},
+            },
+        ]),
+        source_label="controlled",
+        source_text="controlled-text",
+    )
+    assert _kinds(controlled, "depends_on") == []
+    assert controlled["structure"]["suppressed_plan_dependencies"] == []
+    branches = _kinds(controlled, "conditional_branch")
+    assert [edge["source"] for edge in branches] == ["narrow"]
+    assert branches[0]["detail"]["condition"] == "slice-breadth"
+    assert not any(edge["source"] == "hold" and edge["kind"] == "depends_on" for edge in accepted_edges(controlled))
+
 
 def test_run_is_evidence_and_a_gated_export_is_not_a_decision():
     definition = load_document(EXAMPLE.read_text(encoding="utf-8"), source_label="examples/shape-specification.cairn.md")
     result = run_definition(definition)
     assert result["establishes_outcome"] is False
     assert result["errors"] == []
-    assert result["terminal"] == "complete"
     by_id = {step["id"]: step for step in definition["steps"]}
     ran = [step["id"] for step in result["steps"]]
     assert set(ran) == set(by_id)
-    assert all(step["status"] == "completed" for step in result["steps"])
+    if result["steps"] and "establishes_outcome" in result["steps"][0]:
+        assert all(step["establishes_outcome"] is False for step in result["steps"])
+        assert all(step["performed_by_human"] is False for step in result["steps"])
+        assert all(step["status"] in {"completed", "skipped"} for step in result["steps"])
+        assert result["terminal"] == "complete"
+    else:
+        assert result["terminal"] == "complete"
+        assert all(step["status"] == "completed" for step in result["steps"])
     decide_id = next(step["id"] for step in definition["steps"] if step["name"] == "decide-shape")
     record_id = next(step["id"] for step in definition["steps"] if step["name"] == "record")
     assert ran.index(record_id) < ran.index(decide_id)

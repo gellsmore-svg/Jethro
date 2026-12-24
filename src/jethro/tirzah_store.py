@@ -1,20 +1,27 @@
-"""Store a workspace in Tirzah's experimental semantic consumer.
+"""Store each Jethro record as its own Tirzah source.
 
-The consumer defines entities, grounded assertions and revisions. It does not
-define a task. This module chooses the tokens ``item`` and ``record`` and the
-relation names. Tirzah is unchanged.
+The experimental consumer defines sources, entities, grounded assertions and
+revisions. It does not define a task. This module chooses the tokens ``item``
+and ``record`` and the relation names. Tirzah is unchanged by Jethro.
+
+The workspace is not stored as one journal. Each task, participant, intention,
+commitment, execution, realisation, event and other record is its own source.
+A manifest names the exact source revisions that belong to one workspace
+revision. The manifest is published by one source update, so an interrupted
+save keeps the previous revision.
 
 ``work`` records are not used. Those are pending, claimed or finished jobs.
 A task is not a job, and a finished job is not an outcome.
 
-Limits of the experimental contract, observed rather than invented: a source
-is at most 64 KiB, a mapping holds at most 32 assertions, and a transaction
-holds at most 32 operations. The local JSON store has none of those limits.
+Per-source text stays within 64 KiB. A mapping stays within a small page so
+its closure stays within 128. The JSON file cap is Tirzah's, and it is not a
+limit on how many records a workspace may hold inside that cap.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from jethro.errors import JethroError
@@ -23,10 +30,11 @@ from jethro.model import RELATION_KINDS, SCHEMA, canonical, empty_workspace
 ADMIN = "jethro-host"
 READER = "jethro-reader"
 SCOPE = "jethro"
-_COLLECTIONS = (
-    "tasks", "participants", "intents", "outcomes", "circumstances", "results", "definitions",
-)
-_ITEM_RELATIONS = tuple(RELATION_KINDS)
+WORKSPACE_KEY = "src-workspace"
+MAX_TEXT_BYTES = 64 * 1024
+_CHUNK = 20
+_MAPPING_CHUNK = 12
+_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}")
 
 
 class TirzahStore:
@@ -36,269 +44,378 @@ class TirzahStore:
         self.engine = self._consumer.open_json(self.path, administrator=ADMIN)
 
     def load(self) -> dict:
-        view = self._view()
-        if view is None:
+        meta = self._meta()
+        if meta is None:
+            if self._latest("source", "src-journal") is not None:
+                raise JethroError(
+                    "tirzah.divergence",
+                    "this file is a monolithic journal; it is not an entity workspace",
+                )
             return empty_workspace()
-        workspace = json.loads(_journal_text(view))
-        if workspace.get("schema") != SCHEMA:
-            raise JethroError("tirzah.divergence", "the grounded journal is not a Jethro workspace")
-        _agree(view, workspace)
+        if meta.get("schema") != SCHEMA:
+            raise JethroError("tirzah.divergence", "the grounded workspace is not the current Jethro schema")
+        workspace = empty_workspace()
+        workspace["schema"] = SCHEMA
+        workspace["revision"] = int(meta["revision"])
+        events = []
+        for item in self._manifest_items(meta):
+            body = json.loads(self._text_at(item["key"], item["revision"]))
+            collection = body["collection"]
+            record = body["record"]
+            if collection == "events":
+                events.append(record)
+            else:
+                workspace[collection][record["id"]] = record
+        events.sort(key=lambda row: (row.get("at") or "", row.get("id") or ""))
+        workspace["events"] = events
         return workspace
 
     def save(self, workspace: dict) -> None:
         if workspace.get("schema") != SCHEMA:
             raise JethroError("store.schema", "the store is not a Jethro workspace")
-        journal = canonical(workspace)
-        if len(journal.encode("utf-8")) > 64 * 1024:
+        records = _records(workspace)
+        _check_records(records)
+        meta = self._meta()
+        current = 0 if meta is None else int(meta["revision"])
+        expected = int(workspace.get("revision") or 0)
+        if expected != current:
             raise JethroError(
-                "tirzah.bounds",
-                "the workspace exceeds the experimental 64 KiB source limit; use the local JSON store",
+                "store.conflict",
+                f"the workspace revision is {current}; this save was based on {expected}",
             )
         if self.engine.revision(ADMIN, SCOPE) == 0:
             self._bootstrap()
-        bodies = _bodies(workspace, journal)
-        relations = _relations(workspace, set(bodies))
-        desired = _desired(bodies, relations)
-        if len(desired) > 32:
-            raise JethroError(
-                "tirzah.bounds",
-                "this workspace needs more than 32 assertions, the experimental mapping limit; use the local JSON store",
-            )
-        index = _index(self._view())
-        source_refs = self._write_sources(desired, index)
-        assertion_refs = self._write_assertions(desired, index, source_refs)
-        self._retire_missing(desired, index)
-        self._select(assertion_refs, index.mapping)
+        new_revision = current + 1
+        included = self._write_records(records)
+        manifests = self._write_manifests(included)
+        self._write_meta(new_revision, manifests, None if meta is None else meta["_ref"])
+        self._sync_graph(records, included, new_revision)
+        workspace["revision"] = new_revision
+
+    def source_revisions(self, record_id: str) -> list[dict]:
+        """Exact source texts for one record, oldest first."""
+        key = _source_key(record_id)
+        latest = self._latest("source", key)
+        if latest is None:
+            raise JethroError("tirzah.divergence", f"no source for {record_id}")
+        found = []
+        for number in range(1, latest.revision + 1):
+            found.append(json.loads(self._text_at(key, number)))
+        return found
 
     def _bootstrap(self) -> None:
         Rule = self._consumer.Rule
         rules = (Rule("described_by", "item", "record"),)
-        rules += tuple(Rule(name, "item", "item") for name in _ITEM_RELATIONS)
-        with self.engine.edit(ADMIN, self.engine.revision(ADMIN, SCOPE)) as change:
+        rules += tuple(Rule(name, "item", "item") for name in RELATION_KINDS)
+
+        def operation(change):
             change.grant(READER, SCOPE, {"read"})
             contract = change.contract("relations", SCOPE, rules)
             change.adopt_contract(SCOPE, contract)
 
-    def _view(self):
+        self._edit([operation])
+
+    def _write_records(self, records: list[dict]) -> list[dict]:
+        existing = self._source_texts()
+        pending = []
+        included = []
+        for record in records:
+            current = existing.get(record["source_key"])
+            if current is not None and current[1] == record["text"]:
+                included.append({"key": record["source_key"], "revision": current[0].revision})
+                continue
+            prior = None if current is None else current[0]
+            pending.append((record, prior))
+        written = self._write_source_batch(pending)
+        for record, _prior in pending:
+            included.append({"key": record["source_key"], "revision": written[record["source_key"]].revision})
+        included.sort(key=lambda item: item["key"])
+        return included
+
+    def _write_manifests(self, included: list[dict]) -> list[dict]:
+        documents = _manifest_documents(included)
+        existing = self._source_texts()
+        pending = []
+        pinned = []
+        for index, text in enumerate(documents):
+            key = f"src-manifest-{index}"
+            current = existing.get(key)
+            if current is not None and current[1] == text:
+                pinned.append({"key": key, "revision": current[0].revision})
+                continue
+            prior = None if current is None else current[0]
+            pending.append(({"source_key": key, "text": text}, prior))
+        written = self._write_source_batch(pending)
+        for record, _prior in pending:
+            pinned.append({"key": record["source_key"], "revision": written[record["source_key"]].revision})
+        pinned.sort(key=lambda item: item["key"])
+        return pinned
+
+    def _write_meta(self, revision: int, manifests: list[dict], prior) -> None:
+        text = canonical({"schema": SCHEMA, "revision": revision, "manifests": manifests})
+        if len(text.encode("utf-8")) > MAX_TEXT_BYTES:
+            raise JethroError("tirzah.bounds", "the workspace manifest header exceeds 64 KiB")
+        self._write_source_batch([({"source_key": WORKSPACE_KEY, "text": text}, prior)])
+
+    def _write_source_batch(self, pending: list[tuple[dict, object]]) -> dict:
+        written: dict = {}
+        for chunk in _chunks(pending, _CHUNK):
+            found: dict = {}
+
+            def operation(change, chunk=chunk, found=found):
+                for record, prior in chunk:
+                    found[record["source_key"]] = change.source(
+                        record["source_key"], SCOPE, record["text"], prior=prior,
+                    )
+
+            if chunk:
+                self._edit([operation])
+                written.update(found)
+        return written
+
+    def _sync_graph(self, records: list[dict], included: list[dict], revision: int) -> None:
+        by_source = {item["key"]: item["revision"] for item in included}
+        entities = {ref.key: ref for ref in self._page("entity")}
+        assertions = {}
+        for ref in self._page("assertion"):
+            record = self.engine.read(ADMIN, ref)
+            if record.get("status") == "active":
+                assertions[ref.key] = (ref, record)
+        entity_ops = []
+        for record in records:
+            for key, entity_type in ((record["item_key"], "item"), (record["record_key"], "record")):
+                if key in entities or any(op[0] == key for op in entity_ops):
+                    continue
+                entity_ops.append((key, entity_type))
+        for chunk in _chunks(entity_ops, _CHUNK):
+            def operation(change, chunk=chunk):
+                for key, entity_type in chunk:
+                    entities[key] = change.entity(key, SCOPE, entity_type)
+            if chunk:
+                self._edit([operation])
+        desired = []
+        texts = {record["source_key"]: record["text"] for record in records}
+        for record in records:
+            source_ref = self._consumer.Ref("source", record["source_key"], by_source[record["source_key"]])
+            desired.append({
+                "key": record["described_key"],
+                "relation": "described_by",
+                "subject": record["item_key"],
+                "object": record["record_key"],
+                "source": source_ref,
+                "length": len(record["text"]),
+            })
+        for record in records:
+            if record["collection"] != "relationships":
+                continue
+            relation = record["body"]
+            if relation.get("status") != "active":
+                continue
+            source_ref = self._consumer.Ref("source", record["source_key"], by_source[record["source_key"]])
+            desired.append({
+                "key": relation["id"],
+                "relation": relation["kind"],
+                "subject": relation["source"],
+                "object": relation["target"],
+                "source": source_ref,
+                "length": len(texts[record["source_key"]]),
+            })
+        keep = {item["key"] for item in desired}
+        assertion_refs = []
+        pending = []
+        for item in desired:
+            existing = assertions.get(item["key"])
+            if existing is not None:
+                ref, record = existing
+                grounds = record.get("ground_groups") or []
+                ground = grounds[0][0]["ref"] if grounds and grounds[0] else None
+                same_ground = ground == [item["source"].kind, item["source"].key, item["source"].revision]
+                if record.get("relation") == item["relation"] and same_ground:
+                    assertion_refs.append(ref)
+                    continue
+                prior = ref
+            else:
+                prior = None
+            pending.append((item, prior))
+        for chunk in _chunks(pending, _CHUNK):
+            found: dict = {}
+
+            def operation(change, chunk=chunk, found=found):
+                for item, prior in chunk:
+                    span = self._consumer.Span(item["source"], 0, item["length"])
+                    found[item["key"]] = change.assertion(
+                        item["key"],
+                        SCOPE,
+                        item["relation"],
+                        entities[item["subject"]],
+                        entities[item["object"]],
+                        ((span,),),
+                        prior=prior,
+                    )
+
+            if chunk:
+                self._edit([operation])
+                assertion_refs.extend(found[item["key"]] for item, _prior in chunk)
+        retire = [ref for key, (ref, _record) in assertions.items() if key not in keep]
+        for chunk in _chunks(retire, _CHUNK):
+            def operation(change, chunk=chunk):
+                for ref in chunk:
+                    change.retire_assertion(ref)
+            if chunk:
+                self._edit([operation])
+        self._select_pages(assertion_refs, revision)
+
+    def _select_pages(self, assertion_refs: list, revision: int) -> None:
+        if not assertion_refs:
+            return
+        pages = list(_chunks(assertion_refs, _MAPPING_CHUNK))
+        last = None
+        for index, page in enumerate(pages):
+            # Mappings are not a discoverable kind. A new key needs no prior.
+            key = f"view-{revision}-{index}"
+            holder: dict = {}
+
+            def operation(change, key=key, page=page, holder=holder):
+                holder["ref"] = change.mapping(key, SCOPE, tuple(page))
+
+            self._edit([operation])
+            last = holder["ref"]
+        if last is None:
+            return
+
+        def select(change, last=last):
+            change.select(SCOPE, last)
+
+        self._edit([select])
+
+    def _meta(self):
+        ref = self._latest("source", WORKSPACE_KEY)
+        if ref is None:
+            return None
+        body = json.loads(self.engine.read(ADMIN, ref)["text"])
+        body["_ref"] = ref
+        return body
+
+    def _manifest_items(self, meta: dict) -> list[dict]:
+        items = []
+        for pinned in meta.get("manifests") or []:
+            body = json.loads(self._text_at(pinned["key"], pinned["revision"]))
+            items.extend(body["items"])
+        return items
+
+    def _text_at(self, key: str, revision: int) -> str:
+        ref = self._consumer.Ref("source", key, revision)
         try:
-            return self.engine.active(ADMIN, SCOPE)
+            return self.engine.read(ADMIN, ref)["text"]
+        except self._consumer.Unavailable as exc:
+            raise JethroError("tirzah.divergence", f"source {key} revision {revision} is missing") from exc
+
+    def _source_texts(self) -> dict:
+        found = {}
+        for ref in self._page("source"):
+            found[ref.key] = (ref, self.engine.read(ADMIN, ref)["text"])
+        return found
+
+    def _page(self, kind: str) -> list:
+        found = []
+        after = None
+        while True:
+            page = self.engine.page_latest(ADMIN, SCOPE, kind, limit=32, after=after)
+            found.extend(page["refs"])
+            after = page["next"]
+            if not after:
+                return found
+
+    def _latest(self, kind: str, key: str):
+        try:
+            return self.engine.latest(ADMIN, SCOPE, kind, key)
         except self._consumer.Unavailable:
             return None
 
-    def _flush(self, operations: list) -> None:
-        chunk: list = []
-        for operation in operations:
-            chunk.append(operation)
-            if len(chunk) == 20:
-                self._run(chunk)
-                chunk = []
-        if chunk:
-            self._run(chunk)
-
-    def _run(self, operations: list) -> None:
-        with self.engine.edit(ADMIN, self.engine.revision(ADMIN, SCOPE)) as change:
-            for operation in operations:
-                operation(change)
-
-    def _write_sources(self, desired: list[dict], index) -> dict:
-        refs = dict(index.sources)
-        pending = []
-
-        def queue(key, text, prior):
-            def operation(change, key=key, text=text, prior=prior):
-                refs[key] = (change.source(key, SCOPE, text, prior=prior), text)
-            pending.append(operation)
-
-        for item in desired:
-            current = index.sources.get(item["source_key"])
-            if current is None:
-                queue(item["source_key"], item["text"], None)
-            elif current[1] != item["text"]:
-                queue(item["source_key"], item["text"], current[0])
-        entity_ops = []
-        for item in desired:
-            for key, entity_type in ((item["subject"], "item"), (item["object"], "record" if item["relation"] == "described_by" else "item")):
-                if key in index.entities:
-                    continue
-                if any(getattr(op, "entity_key", None) == key for op in entity_ops):
-                    continue
-
-                def operation(change, key=key, entity_type=entity_type):
-                    index.entities[key] = change.entity(key, SCOPE, entity_type)
-                operation.entity_key = key
-                entity_ops.append(operation)
-        self._flush([*entity_ops, *pending])
-        return refs
-
-    def _write_assertions(self, desired, index, source_refs) -> list:
-        refs = []
-        pending = []
-        for item in desired:
-            source_ref = source_refs[item["source_key"]][0]
-            span = self._consumer.Span(source_ref, 0, len(item["text"]))
-            subject = index.entities[item["subject"]]
-            obj = index.entities[item["object"]]
-            existing = index.assertions.get(item["key"])
-            if existing and existing["source"] == source_ref and existing["relation"] == item["relation"]:
-                refs.append(existing["ref"])
-                continue
-
-            def operation(change, item=item, subject=subject, obj=obj, span=span, existing=existing):
-                prior = None if existing is None else existing["ref"]
-                created = change.assertion(
-                    item["key"], SCOPE, item["relation"], subject, obj, ((span,),), prior=prior,
-                )
-                refs.append(created)
-            pending.append(operation)
-        self._flush(pending)
-        return refs
-
-    def _retire_missing(self, desired, index) -> None:
-        keep = {item["key"] for item in desired}
-        pending = []
-        for key, existing in index.assertions.items():
-            if key in keep:
-                continue
-
-            def operation(change, ref=existing["ref"]):
-                change.retire_assertion(ref)
-            pending.append(operation)
-        self._flush(pending)
-
-    def _select(self, assertion_refs: list, previous) -> None:
-        if previous is not None and _same_refs(previous["assertions"], assertion_refs):
-            return
-        holder: dict = {}
-
-        def operation(change, previous=previous):
-            prior = None if previous is None else self._consumer.Ref(*previous["mapping"])
-            holder["ref"] = change.mapping("current-view", SCOPE, tuple(assertion_refs), prior=prior)
-            change.select(SCOPE, holder["ref"])
-        self._run([operation])
+    def _edit(self, operations: list) -> None:
+        try:
+            with self.engine.edit(ADMIN, self.engine.revision(ADMIN, SCOPE)) as change:
+                for operation in operations:
+                    operation(change)
+        except self._consumer.Conflict as exc:
+            raise JethroError("store.conflict", "the semantic store revision changed during the save") from exc
+        except self._consumer.Bounds as exc:
+            raise JethroError("tirzah.bounds", str(exc)) from exc
+        except self._consumer.ContractViolation as exc:
+            raise JethroError("tirzah.divergence", str(exc)) from exc
 
 
-def _bodies(workspace: dict, journal: str) -> dict[str, str]:
-    bodies = {"journal": journal}
-    for collection in _COLLECTIONS:
-        for key, record in workspace[collection].items():
-            bodies[key] = canonical({"collection": collection, "record": record})
-    return bodies
-
-
-def _relations(workspace: dict, item_ids: set[str]) -> list[dict]:
+def _records(workspace: dict) -> list[dict]:
     found = []
-    for rel in workspace["relationships"].values():
-        if rel["status"] != "active":
+    for collection, records in workspace.items():
+        if not isinstance(records, dict):
             continue
-        if rel["source"] in item_ids and rel["target"] in item_ids:
-            found.append(rel)
+        for key, record in records.items():
+            found.append(_record(collection, record.get("id") or key, record))
+    for record in workspace.get("events") or []:
+        found.append(_record("events", record["id"], record))
     return found
 
 
-def _desired(bodies: dict[str, str], relations: list[dict]) -> list[dict]:
-    rows = []
-    for key, text in bodies.items():
-        rows.append({
-            "key": f"via-{key}",
-            "relation": "described_by",
-            "subject": key,
-            "object": f"rec-{key}",
-            "source_key": f"src-{key}",
-            "text": text,
-        })
-    for rel in relations:
-        text = canonical({
-            "reason": rel["reason"],
-            "family": rel["family"],
-            "blocking": rel["blocking"],
-            "detail": rel["detail"],
-        })
-        rows.append({
-            "key": rel["id"],
-            "relation": rel["kind"],
-            "subject": rel["source"],
-            "object": rel["target"],
-            "source_key": f"src-{rel['id']}",
-            "text": text,
-        })
-    return rows
-
-
-class _Index:
-    def __init__(self):
-        self.entities: dict = {}
-        self.sources: dict = {}
-        self.assertions: dict = {}
-        self.mapping = None
-
-
-def _index(view) -> _Index:
-    index = _Index()
-    if view is None:
-        return index
-    index.mapping = {"mapping": view["mapping"], "assertions": view["assertions"]}
-    records = {tuple(record["ref"]): record for record in view["records"] if record.get("ref")}
-    for record in records.values():
-        kind, key, revision = record["ref"]
-        if kind == "entity":
-            index.entities[key] = _ref(record["ref"])
-        elif kind == "source":
-            index.sources[key] = (_ref(record["ref"]), record["text"])
-    for record in records.values():
-        if record["ref"][0] != "assertion" or record.get("status") != "active":
-            continue
-        ground = record["ground_groups"][0][0]
-        source = _ref(ground["ref"])
-        index.assertions[record["ref"][1]] = {
-            "ref": _ref(record["ref"]),
-            "relation": record["relation"],
-            "source": source,
-        }
-    return index
-
-
-def _journal_text(view) -> str:
-    for record in view["records"]:
-        ref = record.get("ref") or []
-        if ref and ref[0] == "source" and ref[1] == "src-journal":
-            return record["text"]
-    raise JethroError("tirzah.divergence", "the selected mapping has no grounded journal")
-
-
-def _agree(view, workspace: dict) -> None:
-    if view.get("status") == "partial":
-        raise JethroError("tirzah.bounds", "Tirzah returned a partial mapping; the local JSON store is unbounded")
-    entities = {
-        record["ref"][1]
-        for record in view["records"]
-        if record.get("ref") and record["ref"][0] == "entity" and record.get("type") == "item"
+def _record(collection: str, record_id: str, record: dict) -> dict:
+    text = canonical({"collection": collection, "record": record})
+    return {
+        "collection": collection,
+        "id": record_id,
+        "body": record,
+        "text": text,
+        "source_key": _source_key(record_id),
+        "item_key": _token(record_id, "item"),
+        "record_key": _prefixed("rec-", record_id),
+        "described_key": _prefixed("d-", record_id),
     }
-    missing = [task_id for task_id in workspace["tasks"] if task_id not in entities]
-    if missing:
-        raise JethroError("tirzah.divergence", "task entities missing from the semantic graph: " + ", ".join(missing))
-    assertions = [
-        record for record in view["records"]
-        if record.get("ref") and record["ref"][0] == "assertion" and record.get("status") == "active"
-    ]
-    for rel in _relations(workspace, entities):
-        if not any(
-            record["relation"] == rel["kind"]
-            and record["subject"][1] == rel["source"]
-            and record["object"][1] == rel["target"]
-            for record in assertions
-        ):
-            raise JethroError("tirzah.divergence", f"relationship {rel['id']} is missing from the semantic graph")
 
 
-def _same_refs(pinned, refs) -> bool:
-    current = {(ref.kind, ref.key, ref.revision) for ref in refs}
-    previous = {(item[0], item[1], item[2]) for item in pinned}
-    return current == previous
+def _check_records(records: list[dict]) -> None:
+    for record in records:
+        if len(record["text"].encode("utf-8")) > MAX_TEXT_BYTES:
+            raise JethroError(
+                "tirzah.bounds",
+                f"{record['id']} exceeds the experimental 64 KiB source limit",
+            )
 
 
-def _ref(value):
-    from tirzah.experimental.consumer import Ref
-    return Ref(*value)
+def _source_key(record_id: str) -> str:
+    return _prefixed("src-", record_id)
+
+
+def _prefixed(prefix: str, record_id: str) -> str:
+    return _token(prefix + record_id, record_id)
+
+
+def _token(value: str, label: str) -> str:
+    if _TOKEN.fullmatch(value) is None:
+        raise JethroError(
+            "tirzah.bounds",
+            f"{label} does not fit a Tirzah key of 80 letters, digits, '_' or '-'",
+        )
+    return value
+
+
+def _manifest_documents(items: list[dict]) -> list[str]:
+    documents = []
+    batch: list[dict] = []
+    for item in items:
+        trial = [*batch, item]
+        text = canonical({"items": trial})
+        if len(text.encode("utf-8")) > 60 * 1024 and batch:
+            documents.append(canonical({"items": batch}))
+            batch = [item]
+        else:
+            batch = trial
+    if batch or not documents:
+        documents.append(canonical({"items": batch}))
+    return documents
+
+
+def _chunks(items: list, size: int):
+    for start in range(0, len(items), size):
+        yield items[start:start + size]
 
 
 def _consumer():

@@ -319,8 +319,8 @@
       "op": "add_question",
       "question": {
         "ID": "OQ-001",
-        "Question": "Should unscoped pertinence prefer any scope that is pertinent, or only the shared scope?",
-        "Context": "A participant-specific pertinent fact currently makes unscoped views, including the intent view, treat the task as pertinent while another participant still sees the shared potential fact.",
+        "Question": "What should an unscoped summary show when every assessment is scoped to a particular intent or participant?",
+        "Context": "An unscoped view now uses only assessments whose scope is unconstrained. A fact for one intent or participant does not make another context pertinent. It remains open whether an unscoped summary should also list specifically scoped assessments as candidates, and who would choose that.",
         "Raised by": "Grok",
         "Date raised": "2026-12-24",
         "Status": "open",
@@ -335,8 +335,8 @@
       "op": "add_question",
       "question": {
         "ID": "OQ-002",
-        "Question": "Should enables ever block action, or should blocking stay only on depends_on?",
-        "Context": "enables blocks only when the caller sets blocking. The default does not block. It is unresolved whether a blocking enablement is a real distinction or a second way to say depends_on.",
+        "Question": "Should an explicit blocking enablement remain, beside depends_on?",
+        "Context": "A blocking enablement now waits the enabled task, which is the same blocking rule as the inverse depends_on. Jethro does not store both. It remains open whether the blocking form of enables is a useful distinction or only another spelling of depends_on.",
         "Raised by": "Grok",
         "Date raised": "2026-12-24",
         "Status": "open",
@@ -351,8 +351,8 @@
       "op": "add_question",
       "question": {
         "ID": "OQ-003",
-        "Question": "Should a changed process digest rebind a task automatically, or only when a caller rebinds it?",
-        "Context": "Jethro stores a consumer SHA-256 because a Deborah PROCESS export revision stays 1. rebind_process is explicit, so an unnoticed revision leaves the previous binding in place.",
+        "Question": "Should a changed process digest rebind a task automatically?",
+        "Context": "Rebinding stays explicit. The new binding is checked before the old one is retired, and a failed rebind leaves the previous binding. It remains open whether a caller should be able to ask for automatic rebind when the digest or definition reference changes.",
         "Raised by": "Grok",
         "Date raised": "2026-12-24",
         "Status": "open",
@@ -367,8 +367,8 @@
       "op": "add_question",
       "question": {
         "ID": "OQ-004",
-        "Question": "Should an unnecessary prerequisite release tasks that depend on it?",
-        "Context": "depends_on is met only by an explicit realisation. Marking the prerequisite unnecessary leaves the depender waiting, which may be wrong when that prerequisite can no longer be realised.",
+        "Question": "When a prerequisite can no longer be realised, is that different from marking it unnecessary?",
+        "Context": "An unnecessary prerequisite does not release tasks that depend on it. Reopening a realised prerequisite reconsiders only the direct dependents whose current standing is realised, and it does not erase unrelated completed work. It remains open whether a prerequisite that can no longer be realised needs a fact other than unnecessary.",
         "Raised by": "Grok",
         "Date raised": "2026-12-24",
         "Status": "open",
@@ -378,6 +378,244 @@
         "Resolution": "unresolved",
         "Evidence": "boundary:knowledge/sources/boundary.md#Pertinence, commitment and execution are separate facts."
       }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-relative-pertinence",
+        "type": "Requirement",
+        "name": "Assess pertinence in context",
+        "description": "The system SHALL assess pertinence relative to an intent, a participant and the applicable circumstances, and SHALL NOT treat an assessment for one context as an assessment for another.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "The 0.2 projection matches an assessment only when every constrained dimension matches the query. What an unscoped summary should list beyond unconstrained assessments remains open.",
+          "acceptance": "Given two intents and contradictory assessments of one task, when each intent is projected, then each projection follows only the assessment that matches that intent.",
+          "evidence": [
+            "architecture:knowledge/sources/architecture.md#An assessment for one intent, participant and set of circumstances does not answer a different context."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-relative-pertinence-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-relative-pertinence",
+        "to": "model-project-tasks",
+        "rationale": "Assess pertinence in context constrains task projection."
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-reconsider-outcome",
+        "type": "Requirement",
+        "name": "Keep historical realisation when work is reopened",
+        "description": "The system SHALL keep a previous realisation when the same task is reopened, and SHALL represent a successor task and a recurring instance as new identities.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "Reopening, succession and recurrence are different facts. The earlier achievement is not erased because later circumstances require more work.",
+          "acceptance": "Given a realised task, when it is reopened, then its history still contains the realisation and its current standing is under reconsideration. A successor has a different id.",
+          "evidence": [
+            "architecture:knowledge/sources/architecture.md#Reopening a task keeps the earlier realisation and makes the current standing subject to reconsideration.",
+            "architecture:knowledge/sources/architecture.md#A successor task and a recurring instance are new identities."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-reconsider-outcome-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-reconsider-outcome",
+        "to": "model-project-tasks",
+        "rationale": "Keep historical realisation when work is reopened constrains task projection."
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-distinct-contributions",
+        "type": "Requirement",
+        "name": "Keep contributions on one task",
+        "description": "The system SHALL record each participant's execution of a task separately, and SHALL NOT create a second task identity merely because a second participant contributes.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "A contribution, a shared undertaking and a recommendation are different facts. Unintentional redundancy stays inspectable.",
+          "acceptance": "Given two participants executing one task, when the task is read, then one task id has two execution records, and a recommendation to both is not reported as a shared commitment.",
+          "evidence": [
+            "architecture:knowledge/sources/architecture.md#Two participants can execute one task without creating a second task identity.",
+            "architecture:knowledge/sources/architecture.md#A shared commitment is two undertakings, and a recommendation to several participants is not a shared commitment."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-distinct-contributions-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-distinct-contributions",
+        "to": "model-project-tasks",
+        "rationale": "Keep contributions on one task constrains task projection."
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-dependency-direction",
+        "type": "Requirement",
+        "name": "Direct blocking dependencies and report cycles",
+        "description": "The system SHALL treat the source of depends_on as the task that waits, SHALL apply the same wait to the target of a blocking enables, and SHALL report a blocking cycle without deleting it.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "The reversed blocking enablement was corrected. Whether a blocking enablement should remain as its own form, beside depends_on, stays open.",
+          "acceptance": "Given A enables B with blocking, when actionability is read, then B waits and A does not. Given a cycle, when it is read, then the path is present and the edges remain.",
+          "evidence": [
+            "architecture:knowledge/sources/architecture.md#If A depends on B, A waits on B.",
+            "architecture:knowledge/sources/architecture.md#A blocking enablement makes the enabled task wait.",
+            "architecture:knowledge/sources/architecture.md#A blocking cycle is stored and reported, and it is not deleted."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-dependency-direction-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-dependency-direction",
+        "to": "model-project-tasks",
+        "rationale": "Direct blocking dependencies and report cycles constrains task projection."
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-condition-retirement",
+        "type": "Requirement",
+        "name": "Stop a retired condition without erasing it",
+        "description": "The system SHALL stop future effects of a retired or cancelled event condition, SHALL keep the record, and SHALL NOT apply one event delivery twice.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "A retired trigger was still changing pertinence. Retirement, cancellation, satisfaction and a repeated delivery are now distinct.",
+          "acceptance": "Given a retired condition, when its event is delivered again, then pertinence does not change. A second delivery with the same id does not add another effect.",
+          "evidence": [
+            "architecture:knowledge/sources/architecture.md#Retiring an event condition stops its later effect and keeps the historical record.",
+            "architecture:knowledge/sources/architecture.md#A repeated event delivery does not apply the effect twice."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-condition-retirement-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-condition-retirement",
+        "to": "model-project-tasks",
+        "rationale": "Stop a retired condition without erasing it constrains task projection."
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-addressable-persistence",
+        "type": "Requirement",
+        "name": "Address records individually and keep a standalone journal",
+        "description": "The system SHALL keep a standalone journal that does not require Tirzah, and when Tirzah is used SHALL address tasks, participants, relationships, executions and events as individual sources.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "The monolithic journal mirror was replaced. Tirzah's per-operation limits remain. Jethro does not keep a second semantic database.",
+          "acceptance": "Given eighty tasks whose stored text exceeds one mebibyte in total, when they are saved through the pinned Tirzah consumer and reloaded, then all eighty are present, and one record over 64 KiB is refused before a write.",
+          "evidence": [
+            "architecture:knowledge/sources/architecture.md#Each record is its own Tirzah source, and the standalone journal remains usable without Tirzah."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-addressable-persistence-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-addressable-persistence",
+        "to": "model-project-tasks",
+        "rationale": "Address records individually and keep a standalone journal constrains task projection."
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-attention-now",
+        "type": "Requirement",
+        "name": "Show what needs attention now",
+        "description": "The system SHALL be able to project the tasks that need a participant's attention now, separately from every task related to that participant.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "Pertinence, commitment, execution and outcome standing remain separate. A task can stay pertinent while it is in progress. Dates are not required.",
+          "acceptance": "Given a deferred task and a ready undertaken task for one participant, when the attention view is read, then the ready task appears and the deferred task does not.",
+          "evidence": [
+            "architecture:knowledge/sources/architecture.md#The attention view shows what needs a participant now, rather than everything related to that participant."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-attention-now-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-attention-now",
+        "to": "model-project-tasks",
+        "rationale": "Show what needs attention now constrains task projection."
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-export-control",
+        "type": "Requirement",
+        "name": "Read process control when the export preserves it",
+        "description": "The system SHALL read containment, control and reading order from a process export that provides them, and SHALL NOT copy reading order into a task dependency.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "Jethro consumes the corrected Deborah export when it is present and still reads an older export from the AST. Automatic rebind remains open.",
+          "acceptance": "Given the shape-specification export from the pinned Deborah revision, when it is loaded, then the decision control kind is conditional and no dependency was invented from reading order.",
+          "evidence": [
+            "architecture:knowledge/sources/architecture.md#When the export carries control, reading order is not copied into a task dependency."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-export-control-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-export-control",
+        "to": "model-project-tasks",
+        "rationale": "Read process control when the export preserves it constrains task projection."
+      }
+    },
+    {
+      "op": "capture_source",
+      "source": {
+        "alias": "architecture",
+        "path": "docs/architecture.md",
+        "ref": "architecture@jethro-0.2.0"
+      },
+      "content": "# Architecture\n\nJethro 0.2.0 is a Python library and a command-line interface. It has no runtime dependencies. Deborah, Tirzah and Keturah are optional imports. Jethro uses their public contracts at the revisions in `suppliers.lock.json`. It does not modify Abigail, and it does not integrate into Abigail's runtime.\n\nThe normative split with SCL, Abigail, Deborah, Hoglah and Tirzah is in [responsibility-boundary.md](responsibility-boundary.md).\n\n## Workspace\n\nOne workspace is schema `jethro.workspace.v2`. The collections are tasks, participants, intents, outcomes, circumstances, results, relationships, pertinences, executions, realisations, conditions, definitions, runs, recurrences, deliveries, dissonances and events.\n\nA task has an id, a statement, a basis (`stated`, `inferred` or `recommended`), an origin note, and timestamps. It has no status field, no priority and no due date. `created_at` is provenance. The id matches `[A-Za-z][A-Za-z0-9_-]{0,79}`.\n\n`Engine` records facts. It does not invent tasks, call a model, or start work because a recommendation exists. Every change that alters meaning takes a non-empty reason. Events are append-only.\n\n## Relationships\n\nIf A depends on B, A waits on B. B is the prerequisite.\n\n`enables` records that A provides something which can make B possible. It does not block unless the caller sets `blocking`. A blocking enablement makes the enabled task wait. That is the same blocking rule as the inverse `depends_on`. Jethro does not also store a second `depends_on` for that edge.\n\n`part_of` is composition and does not block. A task does not need a parent.\n\nProcess structure is not dependency. `conditional_branch` and `iterates_with` record a Deborah decision or loop without turning the branch or the body into an unconditional predecessor. Parallel children are an independent group plus a non-blocking `part_of`. When the export carries control, reading order is not copied into a task dependency.\n\nA blocking cycle is stored and reported, and it is not deleted. The path and the relationship ids stay on a dissonance record with status `unresolved`. Retiring an edge in the path marks that dissonance `retired_edge`. An inactive edge, an `iterates_with` link, a `conditional_branch`, and a non-blocking `enables` are not treated as deadlocks.\n\nThe other kinds are purpose (`serves_intent`, `contributes_to_outcome`, `arises_from`), commitment (`proposed_for`, `undertaken_by`), contribution (`contributes_as`), realisation (`realised_by`, `evidenced_by`), pertinence (`becomes_pertinent_when`, `reopens_when`), succession (`succeeds`) and recurrence (`instance_of`).\n\n## Pertinence\n\nAn assessment for one intent, participant and set of circumstances does not answer a different context.\n\nThe canonical scope is `*` when nothing is constrained. A bare participant or intent id is used when only that dimension is set. Otherwise the scope is `participant:{id}|intent:{id}|circumstances:{a+b}`. An assessment applies only when every constrained dimension matches the query. The most specific match wins. Two matches of equal specificity that disagree leave the status unresolved rather than calling the task pertinent. An unscoped view uses only `*` assessments. Circumstances on an assessment must be a subset of the query.\n\nA degree, when present, is a qualitative phrase. It is not a number. Respects, when present, use Abigail's names: intentionality, consequentiality, dissonance, substantiation and discriminating_potential. The values are phrases. Unknown names are rejected. None of these are required.\n\n## Commitment, execution and outcome\n\nPertinence, commitment, execution and outcome standing stay separate. A task can remain pertinent while it is in progress.\n\n`propose_for` does not undertake. `undertake` retires that participant's active proposal and keeps the history. `begin` requires an active `undertaken_by` for that participant and otherwise raises `authority.not_undertaken`.\n\nTwo participants can execute one task without creating a second task identity. Each open execution belongs to one participant. A second open execution is recorded as unintentional redundancy unless its purpose is intentional repetition or its contribution is verification or collaborative work. A shared commitment is two undertakings, and a recommendation to several participants is not a shared commitment.\n\n`record_process_run` stores the walk and an `evidenced_by` link with `establishes_outcome` false. It does not set realisation. `record_realisation` is the explicit statement that the outcome holds.\n\nReopening a task keeps the earlier realisation and makes the current standing subject to reconsideration. The task is actionable again. The historical evidence remains. A successor task and a recurring instance are new identities. `succeed` does not mark the earlier task superseded. `supersede` is explicit.\n\nWhen a realised prerequisite is reopened, only its direct dependents whose current standing is realised move to reconsideration. Other completed work is left in place. An unnecessary prerequisite does not release a depender. A prerequisite that is not yet realised simply makes the depender wait again.\n\nStanding labels can apply together. They are not one state machine. They include potentially pertinent, pertinent, recommended, undertaken, ready to begin, currently in progress, paused, waiting on dependency, deferred, subject to reconsideration, realised, unnecessary and superseded.\n\nThe attention view shows what needs a participant now, rather than everything related to that participant.\n\n## Conditions\n\nRetiring an event condition stops its later effect and keeps the historical record. Cancelling a condition does the same for its links. A recurring condition stays waiting and counts occurrences. A repeated event delivery does not apply the effect twice.\n\n`rebind_process` checks the new binding before it retires the old one, then saves both changes together. A failed rebind leaves the previous binding.\n\n## Deborah\n\n`deborah_adapter` calls `parse_document`, `validate_document`, `document_to_plan` and `validate_plan`, or `validate_plan` on a plan dictionary. When the export carries `control`, containment and reading order come from that export. An older export is still read from the AST, and flattened control edges are not copied as task dependencies. The definition id used for binding is a consumer SHA-256 of the source text. Rebinding to another digest is explicit.\n\n`run_definition` calls `interpret_plan` with `StubHandler`. The returned terminal is stored as evidence. It does not realise the outcome. See [deborah-limitations.md](deborah-limitations.md).\n\n## Persistence and discovery\n\n`JsonStore` is the standalone store: an append-only journal, or memory when no path is given. A save that was based on an older revision is refused. Each record is its own Tirzah source, and the standalone journal remains usable without Tirzah. See [persistence.md](persistence.md).\n\n`build_manifest` uses Keturah's manifest contract when that package imports, and the same dictionary shape otherwise. The manifest is for discovery. It is not an MCP server and it does not authorise a call.\n\n## Public surface\n\nCallers that should not import internals use `Engine`, `JethroError`, `jethro.projection.v2`, `jethro.navigation.v2`, and `jethro contract` (`jethro.public.v2`). See [navigation.md](navigation.md).\n\nAbigail's later integration boundary is this public surface. Abigail may supply an inferred task and an event. Jethro assigns no authority from that input. This version does not call Abigail.\n"
     }
   ],
   "base_revision": "11e1714b6dfc577fa207ebf08deb9cd9e231112961e2bf5b2a95f4d7dd2f94af",

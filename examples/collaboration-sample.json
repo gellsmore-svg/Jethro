@@ -21,8 +21,10 @@
       "task-announce",
       "task-draft-spec",
       "task-implement",
-      "task-name-product",
       "task-review-spec"
+    ],
+    "involved": [
+      "task-implement"
     ],
     "mind_pertinent": [
       "task-announce",
@@ -42,9 +44,7 @@
       "task-implement",
       "task-review-spec"
     ],
-    "shared": [
-      "task-implement"
-    ],
+    "shared": [],
     "unnecessary": [
       "task-market-scan"
     ],
@@ -93,6 +93,9 @@
       "task-market-scan",
       "task-review-spec"
     ],
+    "involved": [
+      "task-implement"
+    ],
     "mind_pertinent": [
       "task-draft-spec",
       "task-implement",
@@ -111,9 +114,7 @@
       "task-implement",
       "task-review-spec"
     ],
-    "shared": [
-      "task-implement"
-    ],
+    "shared": [],
     "unnecessary": [],
     "waiting": [
       "task-implement",
@@ -167,43 +168,7 @@
     "plan_id": "process_shapespecification",
     "plan_revision": 1,
     "process_name": "ShapeSpecification",
-    "suppressed": [
-      {
-        "reason": "DECISION child; plan depends_on was not copied",
-        "source": "s3",
-        "source_name": "narrow",
-        "target": "s2",
-        "target_name": "decide-shape"
-      },
-      {
-        "reason": "DECISION child; plan depends_on was not copied",
-        "source": "s4",
-        "source_name": "broaden",
-        "target": "s2",
-        "target_name": "decide-shape"
-      },
-      {
-        "reason": "loop body; plan depends_on was not copied",
-        "source": "s6",
-        "source_name": "revise-draft",
-        "target": "s5",
-        "target_name": "draft"
-      },
-      {
-        "reason": "PARALLEL child; plan depends_on was not copied",
-        "source": "s8",
-        "source_name": "human-pass",
-        "target": "s7",
-        "target_name": "review-pair"
-      },
-      {
-        "reason": "PARALLEL child; plan depends_on was not copied",
-        "source": "s9",
-        "source_name": "mind-pass",
-        "target": "s7",
-        "target_name": "review-pair"
-      }
-    ]
+    "suppressed": []
   },
   "draft_history_kinds": [
     "task_created",
@@ -226,7 +191,31 @@
           "waiting on task-name-product (participant-human): Choose the public name."
         ],
         "deferred": false,
+        "dependency_dissonance": [],
+        "outcome": "open",
         "pertinence": "pertinent",
+        "pertinence_detail": {
+          "assessments": [
+            {
+              "basis": "stated",
+              "because": "The release decision was made.",
+              "context": {
+                "circumstances": [],
+                "intent": null,
+                "participant": null
+              },
+              "degree": null,
+              "evidence": [],
+              "id": "pert-ab46f3cd976c4648",
+              "respects": {},
+              "scope": "*",
+              "status": "pertinent"
+            }
+          ],
+          "because": "The release decision was made.",
+          "status": "pertinent",
+          "unresolved": false
+        },
         "realised": false,
         "unnecessary": false,
         "waiting": true
@@ -238,17 +227,36 @@
           "statement": "The digital mind's reading of the shared intention to introduce the product."
         }
       ],
+      "conditions": [
+        {
+          "because": "The announcement becomes pertinent when the release is decided.",
+          "effect": "become_pertinent",
+          "id": "cond-9130a9a029f944f9",
+          "recurring": false,
+          "scope": "*",
+          "status": "met",
+          "when": {
+            "kind": "decision",
+            "name": "release-decision",
+            "ref": null
+          }
+        }
+      ],
+      "contributions": [],
       "dependencies": [
         {
           "kind": "depends_on",
           "met": false,
           "reason": "A newly noticed dependency: the announcement needs the name.",
-          "relationship_id": "rel-8e5c8f3c33324028",
+          "relationship_id": "rel-e11c76e9afeb4e38",
           "task_id": "task-name-product"
         }
       ],
+      "dependency_dissonance": [],
       "enabling": [],
       "evidence": [],
+      "executions": [],
+      "historical_outcomes": [],
       "history": [
         {
           "after": {
@@ -264,7 +272,7 @@
           },
           "at": "2026-12-24T00:00:00.000010+00:00",
           "before": null,
-          "id": "event-183f6f82aa294195",
+          "id": "event-b3d0422310b04257",
           "kind": "task_created",
           "reason": "Identified by the digital mind from the shared intention.",
           "task_id": "task-announce"
@@ -275,7 +283,7 @@
             "blocking": false,
             "detail": {},
             "family": "purpose",
-            "id": "rel-1069ce418a914fd6",
+            "id": "rel-a0d1af0abfed449c",
             "kind": "serves_intent",
             "reason": "The task contributes to introducing the product.",
             "source": "task-announce",
@@ -285,7 +293,7 @@
           },
           "at": "2026-12-24T00:00:00.000034+00:00",
           "before": null,
-          "id": "event-c3a704ea2213476a",
+          "id": "event-8b92c346ac4f4e02",
           "kind": "relationship_added",
           "reason": "The task contributes to introducing the product.",
           "task_id": "task-announce"
@@ -296,7 +304,7 @@
             "blocking": false,
             "detail": {},
             "family": "purpose",
-            "id": "rel-f6386ea097bf4bc7",
+            "id": "rel-5707561d23f047f5",
             "kind": "contributes_to_outcome",
             "reason": "The introduction is observable in the specification, the review and the name.",
             "source": "task-announce",
@@ -306,7 +314,7 @@
           },
           "at": "2026-12-24T00:00:00.000036+00:00",
           "before": null,
-          "id": "event-66bc9f4e3fc842e9",
+          "id": "event-f968b8e66151480e",
           "kind": "relationship_added",
           "reason": "The introduction is observable in the specification, the review and the name.",
           "task_id": "task-announce"
@@ -317,7 +325,7 @@
             "blocking": false,
             "detail": {},
             "family": "purpose",
-            "id": "rel-b9128e89851942ac",
+            "id": "rel-5fdb08b0c2944e8c",
             "kind": "arises_from",
             "reason": "Identified from the shared intention, not from a calendar.",
             "source": "task-announce",
@@ -327,7 +335,7 @@
           },
           "at": "2026-12-24T00:00:00.000038+00:00",
           "before": null,
-          "id": "event-31625bdffce04af0",
+          "id": "event-d954a722e5674aa9",
           "kind": "relationship_added",
           "reason": "Identified from the shared intention, not from a calendar.",
           "task_id": "task-announce"
@@ -338,14 +346,22 @@
             "at": "2026-12-24T00:00:00.000069+00:00",
             "basis": "inferred",
             "because": "Announcement waits for a release decision.",
-            "id": "pert-621dd8e1d7774bda",
+            "context": {
+              "circumstances": [],
+              "intent": null,
+              "participant": null
+            },
+            "degree": null,
+            "evidence": [],
+            "id": "pert-10145ef191a7479a",
+            "respects": {},
             "scope": "*",
             "status": "deferred",
             "task_id": "task-announce"
           },
           "at": "2026-12-24T00:00:00.000070+00:00",
           "before": null,
-          "id": "event-4e63ce074f4d4801",
+          "id": "event-e8070b5269f849e9",
           "kind": "pertinence_changed",
           "reason": "Announcement waits for a release decision.",
           "task_id": "task-announce"
@@ -355,7 +371,9 @@
             "at": "2026-12-24T00:00:00.000071+00:00",
             "because": "The announcement becomes pertinent when the release is decided.",
             "effect": "become_pertinent",
-            "id": "cond-972c34956a934dc9",
+            "id": "cond-9130a9a029f944f9",
+            "occurrences": 0,
+            "recurring": false,
             "scope": "*",
             "status": "waiting",
             "task_id": "task-announce",
@@ -367,7 +385,7 @@
           },
           "at": "2026-12-24T00:00:00.000072+00:00",
           "before": null,
-          "id": "event-4af05e9ac75747ec",
+          "id": "event-555ee45e66504ed1",
           "kind": "condition_added",
           "reason": "The announcement becomes pertinent when the release is decided.",
           "task_id": "task-announce"
@@ -378,26 +396,34 @@
             "at": "2026-12-24T00:00:00.000083+00:00",
             "basis": "stated",
             "because": "The release decision was made.",
-            "id": "pert-8c81ba595b8444f1",
+            "id": "pert-ab46f3cd976c4648",
             "scope": "*",
             "status": "pertinent",
             "task_id": "task-announce"
           },
           "at": "2026-12-24T00:00:00.000084+00:00",
           "before": {
-            "condition": "cond-972c34956a934dc9",
+            "condition": "cond-9130a9a029f944f9",
             "previous": {
               "active": false,
               "at": "2026-12-24T00:00:00.000069+00:00",
               "basis": "inferred",
               "because": "Announcement waits for a release decision.",
-              "id": "pert-621dd8e1d7774bda",
+              "context": {
+                "circumstances": [],
+                "intent": null,
+                "participant": null
+              },
+              "degree": null,
+              "evidence": [],
+              "id": "pert-10145ef191a7479a",
+              "respects": {},
               "scope": "*",
               "status": "deferred",
               "task_id": "task-announce"
             }
           },
-          "id": "event-5540ad02f1954ae9",
+          "id": "event-823a635063dc44bc",
           "kind": "condition_met",
           "reason": "The release decision was made.",
           "task_id": "task-announce"
@@ -408,7 +434,7 @@
             "blocking": false,
             "detail": {},
             "family": "commitment",
-            "id": "rel-9eb1022218b64405",
+            "id": "rel-8d62b8b0ded7432e",
             "kind": "proposed_for",
             "reason": "The announcement is now pertinent and is suggested for the human.",
             "source": "task-announce",
@@ -418,7 +444,7 @@
           },
           "at": "2026-12-24T00:00:00.000086+00:00",
           "before": null,
-          "id": "event-0a0a14cf13d64c1f",
+          "id": "event-44d8c7f562764742",
           "kind": "relationship_added",
           "reason": "The announcement is now pertinent and is suggested for the human.",
           "task_id": "task-announce"
@@ -429,7 +455,7 @@
             "blocking": true,
             "detail": {},
             "family": "dependency",
-            "id": "rel-8e5c8f3c33324028",
+            "id": "rel-e11c76e9afeb4e38",
             "kind": "depends_on",
             "reason": "A newly noticed dependency: the announcement needs the name.",
             "source": "task-announce",
@@ -439,7 +465,7 @@
           },
           "at": "2026-12-24T00:00:00.000096+00:00",
           "before": null,
-          "id": "event-1789f4369b804a6c",
+          "id": "event-b815045a5f314dc9",
           "kind": "relationship_added",
           "reason": "A newly noticed dependency: the announcement needs the name.",
           "task_id": "task-announce"
@@ -456,8 +482,13 @@
       ],
       "pertinence": [
         {
+          "active": true,
           "basis": "stated",
           "because": "The release decision was made.",
+          "context": null,
+          "degree": null,
+          "evidence": [],
+          "respects": {},
           "scope": "*",
           "status": "pertinent"
         }
@@ -486,7 +517,27 @@
           "task_id": "task-name-product"
         }
       ],
-      "schema": "jethro.navigation.v1",
+      "schema": "jethro.navigation.v2",
+      "standing": {
+        "attention": false,
+        "commitment": "recommended",
+        "degree": null,
+        "execution": "not_started",
+        "labels": [
+          "pertinent",
+          "recommended",
+          "waiting on dependency"
+        ],
+        "outcome": "open",
+        "pertinence": "pertinent",
+        "respects": {}
+      },
+      "succession": {
+        "predecessors": [],
+        "recurrence": [],
+        "reopened": false,
+        "successors": []
+      },
       "task": {
         "basis": "inferred",
         "id": "task-announce",
@@ -501,10 +552,34 @@
       "actionability": {
         "actionable": false,
         "because": [
-          "the outcome is already recorded as realised"
+          "the current outcome standing is realised"
         ],
         "deferred": false,
+        "dependency_dissonance": [],
+        "outcome": "realised",
         "pertinence": "pertinent",
+        "pertinence_detail": {
+          "assessments": [
+            {
+              "basis": "inferred",
+              "because": "The specification is needed for the introduction.",
+              "context": {
+                "circumstances": [],
+                "intent": null,
+                "participant": null
+              },
+              "degree": null,
+              "evidence": [],
+              "id": "pert-a67ccf97e2dc4c61",
+              "respects": {},
+              "scope": "*",
+              "status": "pertinent"
+            }
+          ],
+          "because": "The specification is needed for the introduction.",
+          "status": "pertinent",
+          "unresolved": false
+        },
         "realised": true,
         "unnecessary": false,
         "waiting": false
@@ -516,22 +591,36 @@
           "statement": "The digital mind's reading of the shared intention to introduce the product."
         }
       ],
+      "conditions": [],
+      "contributions": [],
       "dependencies": [],
+      "dependency_dissonance": [],
       "enabling": [],
       "evidence": [
         {
           "establishes_outcome": false,
-          "id": "run-d5ac4bb77e4e4316",
+          "id": "run-8561c6e1e6dd4537",
           "kind": "process_run",
           "reason": "Deborah walked the exported plan. That walk does not show the outcome holds.",
           "summary": "complete"
         },
         {
           "establishes_outcome": true,
-          "id": "result-ed1bbd95c5ad406d",
+          "id": "result-da0fde5fa5064712",
           "kind": "result",
           "reason": "The participants record that the drafting outcome holds. The process walk did not do this by itself.",
           "summary": "The specification is drafted."
+        }
+      ],
+      "executions": [],
+      "historical_outcomes": [
+        {
+          "at": "2026-12-24T00:00:00.000081+00:00",
+          "because": "The participants record that the drafting outcome holds. The process walk did not do this by itself.",
+          "evidence_ids": [
+            "result-da0fde5fa5064712"
+          ],
+          "status": "realised"
         }
       ],
       "history": [
@@ -549,7 +638,7 @@
           },
           "at": "2026-12-24T00:00:00.000004+00:00",
           "before": null,
-          "id": "event-748d850655184f75",
+          "id": "event-f8291c26ac474c20",
           "kind": "task_created",
           "reason": "Identified by the digital mind from the shared intention.",
           "task_id": "task-draft-spec"
@@ -560,7 +649,7 @@
             "blocking": false,
             "detail": {},
             "family": "purpose",
-            "id": "rel-d96642f2c0a94965",
+            "id": "rel-b8d3540feea14751",
             "kind": "serves_intent",
             "reason": "The task contributes to introducing the product.",
             "source": "task-draft-spec",
@@ -570,7 +659,7 @@
           },
           "at": "2026-12-24T00:00:00.000016+00:00",
           "before": null,
-          "id": "event-dfd9104e09dc4ace",
+          "id": "event-7456aa5f6b7242ee",
           "kind": "relationship_added",
           "reason": "The task contributes to introducing the product.",
           "task_id": "task-draft-spec"
@@ -581,7 +670,7 @@
             "blocking": false,
             "detail": {},
             "family": "purpose",
-            "id": "rel-8054b2543e504fb4",
+            "id": "rel-f04bd0638a3f4c05",
             "kind": "contributes_to_outcome",
             "reason": "The introduction is observable in the specification, the review and the name.",
             "source": "task-draft-spec",
@@ -591,7 +680,7 @@
           },
           "at": "2026-12-24T00:00:00.000018+00:00",
           "before": null,
-          "id": "event-baab5f790cc743e2",
+          "id": "event-b75254020c374ad6",
           "kind": "relationship_added",
           "reason": "The introduction is observable in the specification, the review and the name.",
           "task_id": "task-draft-spec"
@@ -602,7 +691,7 @@
             "blocking": false,
             "detail": {},
             "family": "purpose",
-            "id": "rel-eaa0b5a101f140b4",
+            "id": "rel-c8aef8b54b6244b9",
             "kind": "arises_from",
             "reason": "Identified from the shared intention, not from a calendar.",
             "source": "task-draft-spec",
@@ -612,7 +701,7 @@
           },
           "at": "2026-12-24T00:00:00.000020+00:00",
           "before": null,
-          "id": "event-857a26746e9749d7",
+          "id": "event-2fdfd9bef64f4760",
           "kind": "relationship_added",
           "reason": "Identified from the shared intention, not from a calendar.",
           "task_id": "task-draft-spec"
@@ -623,14 +712,22 @@
             "at": "2026-12-24T00:00:00.000051+00:00",
             "basis": "inferred",
             "because": "The specification is needed for the introduction.",
-            "id": "pert-52e69676304d462c",
+            "context": {
+              "circumstances": [],
+              "intent": null,
+              "participant": null
+            },
+            "degree": null,
+            "evidence": [],
+            "id": "pert-a67ccf97e2dc4c61",
+            "respects": {},
             "scope": "*",
             "status": "pertinent",
             "task_id": "task-draft-spec"
           },
           "at": "2026-12-24T00:00:00.000052+00:00",
           "before": null,
-          "id": "event-5a55e2bc3ca04a0a",
+          "id": "event-e90754ae95e24bc4",
           "kind": "pertinence_changed",
           "reason": "The specification is needed for the introduction.",
           "task_id": "task-draft-spec"
@@ -641,7 +738,7 @@
             "blocking": false,
             "detail": {},
             "family": "commitment",
-            "id": "rel-bb4c8356b2de44f8",
+            "id": "rel-cb71610bb5d94e53",
             "kind": "undertaken_by",
             "reason": "The digital mind takes the drafting.",
             "source": "task-draft-spec",
@@ -653,7 +750,7 @@
           "before": {
             "retired_proposals": []
           },
-          "id": "event-cdc9db7859b94a01",
+          "id": "event-b7dea6f5b5814342",
           "kind": "commitment_undertaken",
           "reason": "The digital mind takes the drafting.",
           "task_id": "task-draft-spec"
@@ -671,7 +768,7 @@
               "steps": []
             },
             "family": "realisation",
-            "id": "rel-cba17c252e1f4f1d",
+            "id": "rel-5680061366ea4b20",
             "kind": "realised_by",
             "reason": "The whole ShapeSpecification process realises the drafting task.",
             "source": "task-draft-spec",
@@ -681,7 +778,7 @@
           },
           "at": "2026-12-24T00:00:00.000078+00:00",
           "before": null,
-          "id": "event-2a543692d8ff4087",
+          "id": "event-916af72a93fb4f29",
           "kind": "relationship_added",
           "reason": "The whole ShapeSpecification process realises the drafting task.",
           "task_id": "task-draft-spec"
@@ -689,15 +786,17 @@
         {
           "after": {
             "at": "2026-12-24T00:00:00.000079+00:00",
-            "binding_id": "rel-cba17c252e1f4f1d",
+            "binding_id": "rel-5680061366ea4b20",
             "errors": [],
-            "id": "run-d5ac4bb77e4e4316",
+            "id": "run-8561c6e1e6dd4537",
             "steps": [
               {
                 "cognition": null,
                 "construct": "STEP",
                 "contract_errors": [],
+                "establishes_outcome": false,
                 "id": "s1",
+                "performed_by_human": false,
                 "reason": null,
                 "result": null,
                 "status": "completed"
@@ -706,7 +805,9 @@
                 "cognition": null,
                 "construct": "STEP",
                 "contract_errors": [],
+                "establishes_outcome": false,
                 "id": "s10",
+                "performed_by_human": false,
                 "reason": null,
                 "result": null,
                 "status": "completed"
@@ -715,7 +816,9 @@
                 "cognition": null,
                 "construct": "STEP",
                 "contract_errors": [],
+                "establishes_outcome": false,
                 "id": "s11",
+                "performed_by_human": false,
                 "reason": null,
                 "result": null,
                 "status": "completed"
@@ -724,16 +827,20 @@
                 "cognition": null,
                 "construct": "STEP",
                 "contract_errors": [],
+                "establishes_outcome": false,
                 "id": "s2",
-                "reason": null,
+                "performed_by_human": false,
+                "reason": "the stub does not perform human work and does not establish an outcome",
                 "result": null,
-                "status": "completed"
+                "status": "skipped"
               },
               {
                 "cognition": null,
                 "construct": "STEP",
                 "contract_errors": [],
+                "establishes_outcome": false,
                 "id": "s3",
+                "performed_by_human": false,
                 "reason": null,
                 "result": null,
                 "status": "completed"
@@ -742,16 +849,20 @@
                 "cognition": null,
                 "construct": "STEP",
                 "contract_errors": [],
+                "establishes_outcome": false,
                 "id": "s4",
-                "reason": null,
+                "performed_by_human": false,
+                "reason": "the stub does not perform human work and does not establish an outcome",
                 "result": null,
-                "status": "completed"
+                "status": "skipped"
               },
               {
                 "cognition": null,
                 "construct": "STEP",
                 "contract_errors": [],
+                "establishes_outcome": false,
                 "id": "s5",
+                "performed_by_human": false,
                 "reason": null,
                 "result": null,
                 "status": "completed"
@@ -760,7 +871,9 @@
                 "cognition": null,
                 "construct": "STEP",
                 "contract_errors": [],
+                "establishes_outcome": false,
                 "id": "s6",
+                "performed_by_human": false,
                 "reason": null,
                 "result": null,
                 "status": "completed"
@@ -769,7 +882,9 @@
                 "cognition": null,
                 "construct": "STEP",
                 "contract_errors": [],
+                "establishes_outcome": false,
                 "id": "s7",
+                "performed_by_human": false,
                 "reason": null,
                 "result": null,
                 "status": "completed"
@@ -778,16 +893,20 @@
                 "cognition": null,
                 "construct": "STEP",
                 "contract_errors": [],
+                "establishes_outcome": false,
                 "id": "s8",
-                "reason": null,
+                "performed_by_human": false,
+                "reason": "the stub does not perform human work and does not establish an outcome",
                 "result": null,
-                "status": "completed"
+                "status": "skipped"
               },
               {
                 "cognition": null,
                 "construct": "STEP",
                 "contract_errors": [],
+                "establishes_outcome": false,
                 "id": "s9",
+                "performed_by_human": false,
                 "reason": null,
                 "result": null,
                 "status": "completed"
@@ -799,7 +918,7 @@
           },
           "at": "2026-12-24T00:00:00.000080+00:00",
           "before": null,
-          "id": "event-a85460f460d34ec7",
+          "id": "event-72df63979af640da",
           "kind": "process_run_recorded",
           "reason": "Deborah walked the exported plan. That walk does not show the outcome holds.",
           "task_id": "task-draft-spec"
@@ -809,14 +928,24 @@
             "at": "2026-12-24T00:00:00.000081+00:00",
             "because": "The participants record that the drafting outcome holds. The process walk did not do this by itself.",
             "evidence_ids": [
-              "result-ed1bbd95c5ad406d"
+              "result-da0fde5fa5064712"
+            ],
+            "history": [
+              {
+                "at": "2026-12-24T00:00:00.000081+00:00",
+                "because": "The participants record that the drafting outcome holds. The process walk did not do this by itself.",
+                "evidence_ids": [
+                  "result-da0fde5fa5064712"
+                ],
+                "status": "realised"
+              }
             ],
             "status": "realised",
             "task_id": "task-draft-spec"
           },
           "at": "2026-12-24T00:00:00.000082+00:00",
           "before": null,
-          "id": "event-71f5a29f0db24b4b",
+          "id": "event-977a253b7c024a35",
           "kind": "outcome_realised",
           "reason": "The participants record that the drafting outcome holds. The process walk did not do this by itself.",
           "task_id": "task-draft-spec"
@@ -833,8 +962,17 @@
       ],
       "pertinence": [
         {
+          "active": true,
           "basis": "inferred",
           "because": "The specification is needed for the introduction.",
+          "context": {
+            "circumstances": [],
+            "intent": null,
+            "participant": null
+          },
+          "degree": null,
+          "evidence": [],
+          "respects": {},
           "scope": "*",
           "status": "pertinent"
         }
@@ -852,7 +990,7 @@
         }
       ],
       "realising_process": {
-        "binding_id": "rel-cba17c252e1f4f1d",
+        "binding_id": "rel-5680061366ea4b20",
         "content_sha256": "7f8279c807b463e4348cc962306ccb6b8d3f41fbb6e0c9c5adb18da07aacaed3",
         "definition_id": "7f8279c807b463e4348cc962306ccb6b8d3f41fbb6e0c9c5adb18da07aacaed3",
         "instance_id": null,
@@ -865,7 +1003,7 @@
       },
       "realising_processes": [
         {
-          "binding_id": "rel-cba17c252e1f4f1d",
+          "binding_id": "rel-5680061366ea4b20",
           "content_sha256": "7f8279c807b463e4348cc962306ccb6b8d3f41fbb6e0c9c5adb18da07aacaed3",
           "definition_id": "7f8279c807b463e4348cc962306ccb6b8d3f41fbb6e0c9c5adb18da07aacaed3",
           "instance_id": null,
@@ -887,7 +1025,27 @@
           "task_id": "task-review-spec"
         }
       ],
-      "schema": "jethro.navigation.v1",
+      "schema": "jethro.navigation.v2",
+      "standing": {
+        "attention": false,
+        "commitment": "undertaken",
+        "degree": null,
+        "execution": "not_started",
+        "labels": [
+          "pertinent",
+          "undertaken",
+          "realised"
+        ],
+        "outcome": "realised",
+        "pertinence": "pertinent",
+        "respects": {}
+      },
+      "succession": {
+        "predecessors": [],
+        "recurrence": [],
+        "reopened": false,
+        "successors": []
+      },
       "task": {
         "basis": "inferred",
         "id": "task-draft-spec",
@@ -906,7 +1064,31 @@
           "no participant has undertaken this task"
         ],
         "deferred": false,
+        "dependency_dissonance": [],
+        "outcome": "open",
         "pertinence": "unnecessary",
+        "pertinence_detail": {
+          "assessments": [
+            {
+              "basis": "stated",
+              "because": "A private introduction does not need a market survey.",
+              "context": {
+                "circumstances": [],
+                "intent": null,
+                "participant": null
+              },
+              "degree": null,
+              "evidence": [],
+              "id": "pert-021c559bc0484b12",
+              "respects": {},
+              "scope": "*",
+              "status": "unnecessary"
+            }
+          ],
+          "because": "A private introduction does not need a market survey.",
+          "status": "unnecessary",
+          "unresolved": false
+        },
         "realised": false,
         "unnecessary": true,
         "waiting": false
@@ -923,9 +1105,14 @@
           "statement": "The introduction will stay inside one team, so a market survey is not needed."
         }
       ],
+      "conditions": [],
+      "contributions": [],
       "dependencies": [],
+      "dependency_dissonance": [],
       "enabling": [],
       "evidence": [],
+      "executions": [],
+      "historical_outcomes": [],
       "history": [
         {
           "after": {
@@ -941,7 +1128,7 @@
           },
           "at": "2026-12-24T00:00:00.000012+00:00",
           "before": null,
-          "id": "event-a028f3465b104d8f",
+          "id": "event-c300f07a09f44bc4",
           "kind": "task_created",
           "reason": "Identified by the digital mind from the shared intention.",
           "task_id": "task-market-scan"
@@ -952,7 +1139,7 @@
             "blocking": false,
             "detail": {},
             "family": "purpose",
-            "id": "rel-a8876b27744943ed",
+            "id": "rel-885336cc337140ff",
             "kind": "serves_intent",
             "reason": "The task contributes to introducing the product.",
             "source": "task-market-scan",
@@ -962,7 +1149,7 @@
           },
           "at": "2026-12-24T00:00:00.000040+00:00",
           "before": null,
-          "id": "event-7ed1bf9e244d4511",
+          "id": "event-a8336e884f6c4c4e",
           "kind": "relationship_added",
           "reason": "The task contributes to introducing the product.",
           "task_id": "task-market-scan"
@@ -973,7 +1160,7 @@
             "blocking": false,
             "detail": {},
             "family": "purpose",
-            "id": "rel-9bcf5735993141cd",
+            "id": "rel-7bc5ff7afc9a40ef",
             "kind": "contributes_to_outcome",
             "reason": "The introduction is observable in the specification, the review and the name.",
             "source": "task-market-scan",
@@ -983,7 +1170,7 @@
           },
           "at": "2026-12-24T00:00:00.000042+00:00",
           "before": null,
-          "id": "event-1f0b690786574b64",
+          "id": "event-e28051ab10e14543",
           "kind": "relationship_added",
           "reason": "The introduction is observable in the specification, the review and the name.",
           "task_id": "task-market-scan"
@@ -994,7 +1181,7 @@
             "blocking": false,
             "detail": {},
             "family": "purpose",
-            "id": "rel-f36c4aa91c974a5a",
+            "id": "rel-37dc7a9380404363",
             "kind": "arises_from",
             "reason": "Identified from the shared intention, not from a calendar.",
             "source": "task-market-scan",
@@ -1004,7 +1191,7 @@
           },
           "at": "2026-12-24T00:00:00.000044+00:00",
           "before": null,
-          "id": "event-7835cc0303cd4091",
+          "id": "event-a57da56a2f4f48b3",
           "kind": "relationship_added",
           "reason": "Identified from the shared intention, not from a calendar.",
           "task_id": "task-market-scan"
@@ -1015,14 +1202,22 @@
             "at": "2026-12-24T00:00:00.000073+00:00",
             "basis": "inferred",
             "because": "A public introduction would need to know the field.",
-            "id": "pert-25e9dc4947794d83",
+            "context": {
+              "circumstances": [],
+              "intent": null,
+              "participant": null
+            },
+            "degree": null,
+            "evidence": [],
+            "id": "pert-aa18b64790ec4c5c",
+            "respects": {},
             "scope": "*",
             "status": "pertinent",
             "task_id": "task-market-scan"
           },
           "at": "2026-12-24T00:00:00.000074+00:00",
           "before": null,
-          "id": "event-b9339a01bcca4254",
+          "id": "event-5c9fd693e85d4969",
           "kind": "pertinence_changed",
           "reason": "A public introduction would need to know the field.",
           "task_id": "task-market-scan"
@@ -1033,7 +1228,15 @@
             "at": "2026-12-24T00:00:00.000087+00:00",
             "basis": "stated",
             "because": "A private introduction does not need a market survey.",
-            "id": "pert-793a2c279e9848eb",
+            "context": {
+              "circumstances": [],
+              "intent": null,
+              "participant": null
+            },
+            "degree": null,
+            "evidence": [],
+            "id": "pert-021c559bc0484b12",
+            "respects": {},
             "scope": "*",
             "status": "unnecessary",
             "task_id": "task-market-scan"
@@ -1044,12 +1247,20 @@
             "at": "2026-12-24T00:00:00.000073+00:00",
             "basis": "inferred",
             "because": "A public introduction would need to know the field.",
-            "id": "pert-25e9dc4947794d83",
+            "context": {
+              "circumstances": [],
+              "intent": null,
+              "participant": null
+            },
+            "degree": null,
+            "evidence": [],
+            "id": "pert-aa18b64790ec4c5c",
+            "respects": {},
             "scope": "*",
             "status": "pertinent",
             "task_id": "task-market-scan"
           },
-          "id": "event-b38ada8ef1374958",
+          "id": "event-aa16ce5081ee4e6d",
           "kind": "pertinence_changed",
           "reason": "A private introduction does not need a market survey.",
           "task_id": "task-market-scan"
@@ -1060,7 +1271,7 @@
             "blocking": false,
             "detail": {},
             "family": "purpose",
-            "id": "rel-726c7427122d4ac4",
+            "id": "rel-4d864db4bdd34aea",
             "kind": "arises_from",
             "reason": "The survey became unnecessary because the introduction is private.",
             "source": "task-market-scan",
@@ -1070,7 +1281,7 @@
           },
           "at": "2026-12-24T00:00:00.000090+00:00",
           "before": null,
-          "id": "event-73eef29f049442d7",
+          "id": "event-425a0f4c72c043a8",
           "kind": "relationship_added",
           "reason": "The survey became unnecessary because the introduction is private.",
           "task_id": "task-market-scan"
@@ -1079,8 +1290,17 @@
       "participants": [],
       "pertinence": [
         {
+          "active": true,
           "basis": "stated",
           "because": "A private introduction does not need a market survey.",
+          "context": {
+            "circumstances": [],
+            "intent": null,
+            "participant": null
+          },
+          "degree": null,
+          "evidence": [],
+          "respects": {},
           "scope": "*",
           "status": "unnecessary"
         }
@@ -1100,7 +1320,25 @@
       "realising_process": null,
       "realising_processes": [],
       "related_tasks": [],
-      "schema": "jethro.navigation.v1",
+      "schema": "jethro.navigation.v2",
+      "standing": {
+        "attention": false,
+        "commitment": "none",
+        "degree": null,
+        "execution": "not_started",
+        "labels": [
+          "unnecessary"
+        ],
+        "outcome": "open",
+        "pertinence": "unnecessary",
+        "respects": {}
+      },
+      "succession": {
+        "predecessors": [],
+        "recurrence": [],
+        "reopened": false,
+        "successors": []
+      },
       "task": {
         "basis": "inferred",
         "id": "task-market-scan",
@@ -1115,10 +1353,35 @@
       "actionability": {
         "actionable": false,
         "because": [
+          "pertinence is potential",
           "no participant has undertaken this task"
         ],
         "deferred": false,
-        "pertinence": "pertinent",
+        "dependency_dissonance": [],
+        "outcome": "open",
+        "pertinence": "potential",
+        "pertinence_detail": {
+          "assessments": [
+            {
+              "basis": "inferred",
+              "because": "A name may be needed. It is not established as pertinent yet.",
+              "context": {
+                "circumstances": [],
+                "intent": null,
+                "participant": null
+              },
+              "degree": null,
+              "evidence": [],
+              "id": "pert-d4cdc2884d994860",
+              "respects": {},
+              "scope": "*",
+              "status": "potential"
+            }
+          ],
+          "because": "A name may be needed. It is not established as pertinent yet.",
+          "status": "potential",
+          "unresolved": false
+        },
         "realised": false,
         "unnecessary": false,
         "waiting": false
@@ -1130,9 +1393,14 @@
           "statement": "The digital mind's reading of the shared intention to introduce the product."
         }
       ],
+      "conditions": [],
+      "contributions": [],
       "dependencies": [],
+      "dependency_dissonance": [],
       "enabling": [],
       "evidence": [],
+      "executions": [],
+      "historical_outcomes": [],
       "history": [
         {
           "after": {
@@ -1148,7 +1416,7 @@
           },
           "at": "2026-12-24T00:00:00.000014+00:00",
           "before": null,
-          "id": "event-02ce80ea4acd45f0",
+          "id": "event-959a99c376be4f02",
           "kind": "task_created",
           "reason": "Identified by the digital mind from the shared intention.",
           "task_id": "task-name-product"
@@ -1159,7 +1427,7 @@
             "blocking": false,
             "detail": {},
             "family": "purpose",
-            "id": "rel-a0d30a7ae0fc46ff",
+            "id": "rel-1e34ac90cc7f4d31",
             "kind": "serves_intent",
             "reason": "The task contributes to introducing the product.",
             "source": "task-name-product",
@@ -1169,7 +1437,7 @@
           },
           "at": "2026-12-24T00:00:00.000046+00:00",
           "before": null,
-          "id": "event-2bbb8e65a0b14be1",
+          "id": "event-d271c2179c7d4ac1",
           "kind": "relationship_added",
           "reason": "The task contributes to introducing the product.",
           "task_id": "task-name-product"
@@ -1180,7 +1448,7 @@
             "blocking": false,
             "detail": {},
             "family": "purpose",
-            "id": "rel-2789d133ddee4beb",
+            "id": "rel-0ba181e5e9db47ba",
             "kind": "contributes_to_outcome",
             "reason": "The introduction is observable in the specification, the review and the name.",
             "source": "task-name-product",
@@ -1190,7 +1458,7 @@
           },
           "at": "2026-12-24T00:00:00.000048+00:00",
           "before": null,
-          "id": "event-0a3955b20e024a0a",
+          "id": "event-675566cd58af4d0b",
           "kind": "relationship_added",
           "reason": "The introduction is observable in the specification, the review and the name.",
           "task_id": "task-name-product"
@@ -1201,7 +1469,7 @@
             "blocking": false,
             "detail": {},
             "family": "purpose",
-            "id": "rel-ff3af3ee30a14816",
+            "id": "rel-e41549bcf4014581",
             "kind": "arises_from",
             "reason": "Identified from the shared intention, not from a calendar.",
             "source": "task-name-product",
@@ -1211,7 +1479,7 @@
           },
           "at": "2026-12-24T00:00:00.000050+00:00",
           "before": null,
-          "id": "event-833e4b7c208640e1",
+          "id": "event-b7ce4e81ba69495f",
           "kind": "relationship_added",
           "reason": "Identified from the shared intention, not from a calendar.",
           "task_id": "task-name-product"
@@ -1222,14 +1490,22 @@
             "at": "2026-12-24T00:00:00.000075+00:00",
             "basis": "inferred",
             "because": "A name may be needed. It is not established as pertinent yet.",
-            "id": "pert-5b61780a63a64811",
+            "context": {
+              "circumstances": [],
+              "intent": null,
+              "participant": null
+            },
+            "degree": null,
+            "evidence": [],
+            "id": "pert-d4cdc2884d994860",
+            "respects": {},
             "scope": "*",
             "status": "potential",
             "task_id": "task-name-product"
           },
           "at": "2026-12-24T00:00:00.000076+00:00",
           "before": null,
-          "id": "event-a6022bacbec549f7",
+          "id": "event-843824f427ef406c",
           "kind": "pertinence_changed",
           "reason": "A name may be needed. It is not established as pertinent yet.",
           "task_id": "task-name-product"
@@ -1240,14 +1516,22 @@
             "at": "2026-12-24T00:00:00.000091+00:00",
             "basis": "stated",
             "because": "The human now needs to choose the name.",
-            "id": "pert-a6393d053b8445c0",
+            "context": {
+              "circumstances": [],
+              "intent": null,
+              "participant": "participant-human"
+            },
+            "degree": null,
+            "evidence": [],
+            "id": "pert-01abc026709341c1",
+            "respects": {},
             "scope": "participant-human",
             "status": "pertinent",
             "task_id": "task-name-product"
           },
           "at": "2026-12-24T00:00:00.000092+00:00",
           "before": null,
-          "id": "event-872a64a29f8f434d",
+          "id": "event-22f4953dd9da47d2",
           "kind": "pertinence_changed",
           "reason": "The human now needs to choose the name.",
           "task_id": "task-name-product"
@@ -1258,7 +1542,7 @@
             "blocking": false,
             "detail": {},
             "family": "commitment",
-            "id": "rel-1f8f51d133a54302",
+            "id": "rel-9090bd5b957b4ff6",
             "kind": "proposed_for",
             "reason": "Suggested for the human. They have not undertaken it.",
             "source": "task-name-product",
@@ -1268,7 +1552,7 @@
           },
           "at": "2026-12-24T00:00:00.000094+00:00",
           "before": null,
-          "id": "event-8daff66095104138",
+          "id": "event-1b9cb2b511f6403a",
           "kind": "relationship_added",
           "reason": "Suggested for the human. They have not undertaken it.",
           "task_id": "task-name-product"
@@ -1285,14 +1569,32 @@
       ],
       "pertinence": [
         {
+          "active": true,
           "basis": "inferred",
           "because": "A name may be needed. It is not established as pertinent yet.",
+          "context": {
+            "circumstances": [],
+            "intent": null,
+            "participant": null
+          },
+          "degree": null,
+          "evidence": [],
+          "respects": {},
           "scope": "*",
           "status": "potential"
         },
         {
+          "active": true,
           "basis": "stated",
           "because": "The human now needs to choose the name.",
+          "context": {
+            "circumstances": [],
+            "intent": null,
+            "participant": "participant-human"
+          },
+          "degree": null,
+          "evidence": [],
+          "respects": {},
           "scope": "participant-human",
           "status": "pertinent"
         }
@@ -1321,7 +1623,26 @@
           "task_id": "task-announce"
         }
       ],
-      "schema": "jethro.navigation.v1",
+      "schema": "jethro.navigation.v2",
+      "standing": {
+        "attention": false,
+        "commitment": "recommended",
+        "degree": null,
+        "execution": "not_started",
+        "labels": [
+          "potentially pertinent",
+          "recommended"
+        ],
+        "outcome": "open",
+        "pertinence": "potential",
+        "respects": {}
+      },
+      "succession": {
+        "predecessors": [],
+        "recurrence": [],
+        "reopened": false,
+        "successors": []
+      },
       "task": {
         "basis": "inferred",
         "id": "task-name-product",
@@ -1339,7 +1660,31 @@
           "no participant has undertaken this task"
         ],
         "deferred": false,
+        "dependency_dissonance": [],
+        "outcome": "open",
         "pertinence": "pertinent",
+        "pertinence_detail": {
+          "assessments": [
+            {
+              "basis": "inferred",
+              "because": "The draft needs a human reading.",
+              "context": {
+                "circumstances": [],
+                "intent": null,
+                "participant": null
+              },
+              "degree": null,
+              "evidence": [],
+              "id": "pert-c197b2ca68b943cf",
+              "respects": {},
+              "scope": "*",
+              "status": "pertinent"
+            }
+          ],
+          "because": "The draft needs a human reading.",
+          "status": "pertinent",
+          "unresolved": false
+        },
         "realised": false,
         "unnecessary": false,
         "waiting": false
@@ -1351,17 +1696,22 @@
           "statement": "The digital mind's reading of the shared intention to introduce the product."
         }
       ],
+      "conditions": [],
+      "contributions": [],
       "dependencies": [
         {
           "kind": "depends_on",
           "met": true,
           "reason": "The review depends on the drafting outcome, not on the process walk.",
-          "relationship_id": "rel-ef03891dec834f8e",
+          "relationship_id": "rel-c6f71bcffcec41c3",
           "task_id": "task-draft-spec"
         }
       ],
+      "dependency_dissonance": [],
       "enabling": [],
       "evidence": [],
+      "executions": [],
+      "historical_outcomes": [],
       "history": [
         {
           "after": {
@@ -1377,7 +1727,7 @@
           },
           "at": "2026-12-24T00:00:00.000006+00:00",
           "before": null,
-          "id": "event-fb1941720d484312",
+          "id": "event-563bb35bb3214d0f",
           "kind": "task_created",
           "reason": "Identified by the digital mind from the shared intention.",
           "task_id": "task-review-spec"
@@ -1388,7 +1738,7 @@
             "blocking": false,
             "detail": {},
             "family": "purpose",
-            "id": "rel-fa67a1554ee14505",
+            "id": "rel-3dd680e07c2b4fd2",
             "kind": "serves_intent",
             "reason": "The task contributes to introducing the product.",
             "source": "task-review-spec",
@@ -1398,7 +1748,7 @@
           },
           "at": "2026-12-24T00:00:00.000022+00:00",
           "before": null,
-          "id": "event-efa5ad6edf4e4aed",
+          "id": "event-db2311a847e043fb",
           "kind": "relationship_added",
           "reason": "The task contributes to introducing the product.",
           "task_id": "task-review-spec"
@@ -1409,7 +1759,7 @@
             "blocking": false,
             "detail": {},
             "family": "purpose",
-            "id": "rel-2af1b3e93ec84acd",
+            "id": "rel-6748882322234b8e",
             "kind": "contributes_to_outcome",
             "reason": "The introduction is observable in the specification, the review and the name.",
             "source": "task-review-spec",
@@ -1419,7 +1769,7 @@
           },
           "at": "2026-12-24T00:00:00.000024+00:00",
           "before": null,
-          "id": "event-475d19ecbf304809",
+          "id": "event-d1a226722b1c4001",
           "kind": "relationship_added",
           "reason": "The introduction is observable in the specification, the review and the name.",
           "task_id": "task-review-spec"
@@ -1430,7 +1780,7 @@
             "blocking": false,
             "detail": {},
             "family": "purpose",
-            "id": "rel-4ec42f69aaa64679",
+            "id": "rel-e93dac7b4ccd4c4d",
             "kind": "arises_from",
             "reason": "Identified from the shared intention, not from a calendar.",
             "source": "task-review-spec",
@@ -1440,7 +1790,7 @@
           },
           "at": "2026-12-24T00:00:00.000026+00:00",
           "before": null,
-          "id": "event-962acc9120374077",
+          "id": "event-dabd0bf532fe458c",
           "kind": "relationship_added",
           "reason": "Identified from the shared intention, not from a calendar.",
           "task_id": "task-review-spec"
@@ -1451,14 +1801,22 @@
             "at": "2026-12-24T00:00:00.000055+00:00",
             "basis": "inferred",
             "because": "The draft needs a human reading.",
-            "id": "pert-8756bdf34c6145fc",
+            "context": {
+              "circumstances": [],
+              "intent": null,
+              "participant": null
+            },
+            "degree": null,
+            "evidence": [],
+            "id": "pert-c197b2ca68b943cf",
+            "respects": {},
             "scope": "*",
             "status": "pertinent",
             "task_id": "task-review-spec"
           },
           "at": "2026-12-24T00:00:00.000056+00:00",
           "before": null,
-          "id": "event-1932aa69d1d54986",
+          "id": "event-6a12390950424b3d",
           "kind": "pertinence_changed",
           "reason": "The draft needs a human reading.",
           "task_id": "task-review-spec"
@@ -1469,7 +1827,7 @@
             "blocking": false,
             "detail": {},
             "family": "commitment",
-            "id": "rel-89c15e3932c04e4e",
+            "id": "rel-da5657c4d76a4bf9",
             "kind": "proposed_for",
             "reason": "Suitable for the human. This is a recommendation, not acceptance.",
             "source": "task-review-spec",
@@ -1479,7 +1837,7 @@
           },
           "at": "2026-12-24T00:00:00.000058+00:00",
           "before": null,
-          "id": "event-cbf16e81ffc34af8",
+          "id": "event-6ffa0ea1fbda4123",
           "kind": "relationship_added",
           "reason": "Suitable for the human. This is a recommendation, not acceptance.",
           "task_id": "task-review-spec"
@@ -1490,7 +1848,7 @@
             "blocking": true,
             "detail": {},
             "family": "dependency",
-            "id": "rel-ef03891dec834f8e",
+            "id": "rel-c6f71bcffcec41c3",
             "kind": "depends_on",
             "reason": "The review depends on the drafting outcome, not on the process walk.",
             "source": "task-review-spec",
@@ -1500,7 +1858,7 @@
           },
           "at": "2026-12-24T00:00:00.000060+00:00",
           "before": null,
-          "id": "event-f4b3ee7fee394feb",
+          "id": "event-394cdf0daf0d4e5f",
           "kind": "relationship_added",
           "reason": "The review depends on the drafting outcome, not on the process walk.",
           "task_id": "task-review-spec"
@@ -1517,8 +1875,17 @@
       ],
       "pertinence": [
         {
+          "active": true,
           "basis": "inferred",
           "because": "The draft needs a human reading.",
+          "context": {
+            "circumstances": [],
+            "intent": null,
+            "participant": null
+          },
+          "degree": null,
+          "evidence": [],
+          "respects": {},
           "scope": "*",
           "status": "pertinent"
         }
@@ -1555,7 +1922,26 @@
           "task_id": "task-implement"
         }
       ],
-      "schema": "jethro.navigation.v1",
+      "schema": "jethro.navigation.v2",
+      "standing": {
+        "attention": true,
+        "commitment": "recommended",
+        "degree": null,
+        "execution": "not_started",
+        "labels": [
+          "pertinent",
+          "recommended"
+        ],
+        "outcome": "open",
+        "pertinence": "pertinent",
+        "respects": {}
+      },
+      "succession": {
+        "predecessors": [],
+        "recurrence": [],
+        "reopened": false,
+        "successors": []
+      },
       "task": {
         "basis": "inferred",
         "id": "task-review-spec",
