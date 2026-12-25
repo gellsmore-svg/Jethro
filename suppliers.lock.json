@@ -8,8 +8,9 @@
     },
     "tirzah": {
       "repository": "https://github.com/gellsmore-svg/tirzah.git",
-      "revision": "05ca2893932f8398981b346dbc3f4af5849149da",
-      "pull_request": "https://github.com/gellsmore-svg/tirzah/pull/95"
+      "revision": "6f14125142e43c5f9cec516c8e5750286c40334b",
+      "pull_request": "https://github.com/gellsmore-svg/tirzah/pull/97",
+      "note": "Stacked on pull request 94, which adds the ledger and the record log. Pull request 95 is not used."
     },
     "keturah": {
       "repository": "https://github.com/gellsmore-svg/Keturah.git",

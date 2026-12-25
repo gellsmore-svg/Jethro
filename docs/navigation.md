@@ -1,6 +1,6 @@
 # Navigation
 
-There is no graphical interface in this version. A future navigator, including Mahlah or Abigail, can read two documents without opening the store.
+There is no graphical interface in this version. A future navigator, including Mahlah or Abigail, can read these documents without opening the store.
 
 A projection (`jethro.projection.v2`) is a view. The request can name a participant, an intent and circumstances. Each item is `jethro.projected-task.v2`: the task id, the current statement, the basis, the reasons the task is in the view, the distinction flags, pertinence for that context, standing, and an actionability report. The id is the task. The item is not a second record.
 
@@ -22,16 +22,23 @@ A card (`jethro.navigation.v2`) is one task. `jethro contract` lists the fields.
 - `standing` — the labels that apply together
 - `executions` — one record per participant execution
 - `actionability` — actionable, waiting, and because
-- `history` — events for this task
-- `historical_outcomes` — earlier realisation, kept when the task is reopened
+- `history` — the latest events for this task, oldest first; `history_total` counts them all
+- `historical_outcomes` — the latest changes of outcome standing, including earlier realisations; `historical_outcomes_total` counts them all
+- `realisation` — the realisation record, with its own identity
+- `reconsiderations` — open notices, each with its reason, evidence, origin, whole path and context, and `applies` for the context asked about
+- `affects` — tasks whose outcomes rely on this one, with how far away each is and through which tasks
 - `succession` — predecessors, successors, recurrence, and whether it is reopened
 - `conditions` — event conditions and whether they are waiting, met, retired or cancelled
 - `dependency_dissonance` — blocking cycles and their paths
 - `evidence` — runs and results, with `establishes_outcome`
 - `arose_from` — circumstances
 
-`jethro navigate TASK` prints a card. `jethro project VIEW` prints a projection. The CLI can also record a participant, an intent, pertinence, an undertaking, a start, a realisation, a reopening and a relationship. `jethro demo` prints the collaborative introduction.
+An explanation (`jethro.explanation.v1`) answers a participant's questions about one task: why it exists, whose intent it serves, why it is pertinent now and to whom, who has undertaken it and who has only been recommended it, what is happening, what prevents progress, what evidence establishes realisation, what changed, and what it may affect. Every answer comes from recorded facts. An empty answer means nothing is recorded.
+
+Cards, explanations and projections all take a participant, an intent and circumstances. A card holds the latest 100 history entries unless `history_limit` says otherwise. `Engine.history` pages the rest.
+
+`jethro navigate TASK` prints a card and `jethro explain TASK` prints an explanation. `jethro project VIEW` prints a projection. The CLI can also record a participant, an intent, pertinence, an undertaking, a start, a realisation, a reopening, a reconsideration, a confirmation and a relationship. `jethro demo` prints the collaborative introduction.
 
 `examples/collaboration-sample.json` is one run of that demonstration. Relationship and event ids in the sample are allocated per run. The task ids are stable. Treat the sample as a shape, and re-run `jethro demo` for a live workspace.
 
-The manifest operations `inspect_task` and `project_tasks` name these two documents. Listing them does not invoke them.
+The manifest operations `inspect_task`, `explain_task` and `project_tasks` name these documents. Listing them does not invoke them.

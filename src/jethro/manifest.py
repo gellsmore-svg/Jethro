@@ -93,4 +93,20 @@ _CAPABILITIES = (
         }, "required": ["task_id", "summary", "because"]},
         ["task", "realisation"],
     ),
+    (
+        "explain_task",
+        "Answer why a task exists, for whom, what is happening, what prevents progress and what a change might affect.",
+        {"type": "object", "properties": {
+            "task_id": {"type": "string"}, "participant": {"type": "string"}, "intent": {"type": "string"},
+        }, "required": ["task_id"]},
+        ["task", "navigation"],
+    ),
+    (
+        "reconsider_task",
+        "Record that changed evidence makes it pertinent to ask whether a realisation, and what relies on it, still suffices. This invalidates nothing.",
+        {"type": "object", "properties": {
+            "task_id": {"type": "string"}, "because": {"type": "string"}, "intent": {"type": "string"},
+        }, "required": ["task_id", "because"]},
+        ["task", "reconsideration"],
+    ),
 )

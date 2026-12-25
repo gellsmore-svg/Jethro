@@ -85,16 +85,16 @@ def test_reopen_successor_recurrence_and_dependent_reconsideration(engine):
     engine.record_realisation("task-review", summary="The review held.", because="The review was completed.")
     engine.record_realisation("task-implement", summary="The release was implemented.", because="Implementation followed the review.")
     engine.record_realisation("task-notes", summary="The notes were filed.", because="The notes do not depend on the review.")
-    review_evidence = list(engine.store.load()["realisations"]["task-review"]["evidence_ids"])
+    review_evidence = list(engine.realisation("task-review")["evidence_ids"])
 
     engine.reopen("task-review", because="Contrary evidence arrived after the review.")
     review = engine.navigate("task-review")
     assert review["actionability"]["actionable"] is True
     assert review["succession"]["reopened"] is True
     assert review["historical_outcomes"][0]["status"] == "realised"
-    assert review_evidence[0] in engine.store.load()["realisations"]["task-review"]["evidence_ids"]
-    assert engine.store.load()["realisations"]["task-implement"]["status"] == "under_reconsideration"
-    assert engine.store.load()["realisations"]["task-notes"]["status"] == "realised"
+    assert review_evidence[0] in engine.realisation("task-review")["evidence_ids"]
+    assert engine.realisation("task-implement")["status"] == "under_reconsideration"
+    assert engine.realisation("task-notes")["status"] == "realised"
     assert any(event["kind"] == "outcome_realised" for event in engine.history("task-review"))
 
     successor = engine.succeed(

@@ -1,0 +1,266 @@
+{
+ "python": "3.12.3",
+ "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+ "workspaces": [
+  {
+   "store": "json",
+   "tasks": 1000,
+   "records": 11721,
+   "relationships": 4665,
+   "events": 3028,
+   "bulk_write_s": 0.39,
+   "authoritative_bytes": 2953944,
+   "bytes_per_task": 2954,
+   "single_write": {
+    "median_ms": 1.99,
+    "max_ms": 2.45,
+    "calls": 20
+   },
+   "open_and_load_s": 0.148,
+   "navigate": {
+    "median_ms": 14.36,
+    "max_ms": 35.81,
+    "calls": 20
+   },
+   "traverse": {
+    "median_ms": 0.69,
+    "max_ms": 0.85,
+    "calls": 20
+   },
+   "participant_projection": {
+    "median_ms": 24.7,
+    "max_ms": 65.98,
+    "calls": 3
+   },
+   "intent_projection": {
+    "median_ms": 9.06,
+    "max_ms": 9.93,
+    "calls": 3
+   },
+   "reconsideration": {
+    "tasks_reached": 26,
+    "s": 0.006,
+    "bytes": 22117,
+    "confirm_and_withdraw_s": 0.003
+   }
+  },
+  {
+   "store": "tirzah",
+   "tasks": 1000,
+   "records": 11721,
+   "relationships": 4665,
+   "events": 3028,
+   "bulk_write_s": 2.42,
+   "authoritative_bytes": 11353729,
+   "bytes_per_task": 11354,
+   "single_write": {
+    "median_ms": 4.36,
+    "max_ms": 7.75,
+    "calls": 20
+   },
+   "open_and_load_s": 0.356,
+   "navigate": {
+    "median_ms": 12.75,
+    "max_ms": 16.6,
+    "calls": 20
+   },
+   "traverse": {
+    "median_ms": 0.76,
+    "max_ms": 0.96,
+    "calls": 20
+   },
+   "participant_projection": {
+    "median_ms": 22.86,
+    "max_ms": 23.29,
+    "calls": 3
+   },
+   "intent_projection": {
+    "median_ms": 11.33,
+    "max_ms": 84.37,
+    "calls": 3
+   },
+   "index_bytes": 25152496,
+   "one_record_from_index": {
+    "median_ms": 0.14,
+    "max_ms": 0.27,
+    "calls": 20
+   },
+   "one_task_history_from_index": {
+    "median_ms": 0.28,
+    "max_ms": 0.45,
+    "calls": 20
+   },
+   "traverse_from_index": {
+    "median_ms": 0.11,
+    "max_ms": 0.24,
+    "calls": 20
+   },
+   "verify_by_replay_s": 1.51,
+   "index_rebuild_s": 1.39,
+   "read_an_earlier_workspace_s": 0.14,
+   "reconsideration": {
+    "tasks_reached": 26,
+    "s": 0.019,
+    "bytes": 68221,
+    "confirm_and_withdraw_s": 0.013
+   }
+  },
+  {
+   "store": "json",
+   "tasks": 3000,
+   "records": 35046,
+   "relationships": 13990,
+   "events": 9028,
+   "bulk_write_s": 1.61,
+   "authoritative_bytes": 8891663,
+   "bytes_per_task": 2964,
+   "single_write": {
+    "median_ms": 1.78,
+    "max_ms": 3.61,
+    "calls": 20
+   },
+   "open_and_load_s": 0.782,
+   "navigate": {
+    "median_ms": 58.73,
+    "max_ms": 239.33,
+    "calls": 20
+   },
+   "traverse": {
+    "median_ms": 3.18,
+    "max_ms": 4.74,
+    "calls": 20
+   },
+   "participant_projection": {
+    "median_ms": 77.87,
+    "max_ms": 79.61,
+    "calls": 3
+   },
+   "intent_projection": {
+    "median_ms": 46.19,
+    "max_ms": 180.7,
+    "calls": 3
+   },
+   "reconsideration": {
+    "tasks_reached": 26,
+    "s": 0.016,
+    "bytes": 22117,
+    "confirm_and_withdraw_s": 0.003
+   }
+  },
+  {
+   "store": "tirzah",
+   "tasks": 3000,
+   "records": 35046,
+   "relationships": 13990,
+   "events": 9028,
+   "bulk_write_s": 10.3,
+   "authoritative_bytes": 34132382,
+   "bytes_per_task": 11377,
+   "single_write": {
+    "median_ms": 3.74,
+    "max_ms": 5.4,
+    "calls": 20
+   },
+   "open_and_load_s": 1.5,
+   "navigate": {
+    "median_ms": 78.49,
+    "max_ms": 102.22,
+    "calls": 20
+   },
+   "traverse": {
+    "median_ms": 3.89,
+    "max_ms": 4.75,
+    "calls": 20
+   },
+   "participant_projection": {
+    "median_ms": 82.8,
+    "max_ms": 373.27,
+    "calls": 3
+   },
+   "intent_projection": {
+    "median_ms": 40.95,
+    "max_ms": 194.58,
+    "calls": 3
+   },
+   "index_bytes": 68449952,
+   "one_record_from_index": {
+    "median_ms": 0.14,
+    "max_ms": 0.3,
+    "calls": 20
+   },
+   "one_task_history_from_index": {
+    "median_ms": 0.3,
+    "max_ms": 0.45,
+    "calls": 20
+   },
+   "traverse_from_index": {
+    "median_ms": 0.11,
+    "max_ms": 0.35,
+    "calls": 20
+   },
+   "verify_by_replay_s": 5.76,
+   "index_rebuild_s": 4.99,
+   "read_an_earlier_workspace_s": 0.8,
+   "reconsideration": {
+    "tasks_reached": 26,
+    "s": 0.032,
+    "bytes": 68221,
+    "confirm_and_withdraw_s": 0.025
+   }
+  }
+ ],
+ "repeated_change": [
+  {
+   "store": "json",
+   "quarters": [
+    {
+     "cycles": 100,
+     "bytes_per_cycle": 4296,
+     "ms_per_cycle": 4.75
+    },
+    {
+     "cycles": 200,
+     "bytes_per_cycle": 4303,
+     "ms_per_cycle": 4.59
+    },
+    {
+     "cycles": 300,
+     "bytes_per_cycle": 4303,
+     "ms_per_cycle": 3.99
+    },
+    {
+     "cycles": 400,
+     "bytes_per_cycle": 4303,
+     "ms_per_cycle": 4.12
+    }
+   ],
+   "authoritative_bytes": 1722024
+  },
+  {
+   "store": "tirzah",
+   "quarters": [
+    {
+     "cycles": 100,
+     "bytes_per_cycle": 12656,
+     "ms_per_cycle": 11.14
+    },
+    {
+     "cycles": 200,
+     "bytes_per_cycle": 12683,
+     "ms_per_cycle": 12.01
+    },
+    {
+     "cycles": 300,
+     "bytes_per_cycle": 12688,
+     "ms_per_cycle": 12.92
+    },
+    {
+     "cycles": 400,
+     "bytes_per_cycle": 12688,
+     "ms_per_cycle": 12.29
+    }
+   ],
+   "authoritative_bytes": 5077843
+  }
+ ]
+}

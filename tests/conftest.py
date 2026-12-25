@@ -17,7 +17,7 @@ LOCK = ROOT / "suppliers.lock.json"
 # A checkout is used only when its HEAD is the locked revision.
 _CANDIDATES = {
     "deborah": ("JETHRO_DEBORAH", "/tmp/deborah-plan-control", DOMAINS / "Deborah"),
-    "tirzah": ("JETHRO_TIRZAH", "/tmp/tirzah-json-capacity", DOMAINS / "Tirzah"),
+    "tirzah": ("JETHRO_TIRZAH", "/tmp/tirzah-ledger", DOMAINS / "Tirzah"),
     "keturah": ("JETHRO_KETURAH", "/tmp/keturah-origin-main", DOMAINS / "Keturah"),
 }
 

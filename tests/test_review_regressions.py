@@ -82,7 +82,7 @@ def test_reopening_a_realised_task_makes_it_actionable_again(engine):
     engine.set_pertinence("task-review", scope="*", status="pertinent", because="A review is needed.", basis="stated")
     engine.undertake("task-review", "participant-ada", because="Ada accepts the review.")
     engine.record_realisation("task-review", summary="The review held.", because="The review was completed.")
-    before = engine.store.load()["realisations"]["task-review"]
+    before = engine.realisation("task-review")
     assert before["status"] == "realised"
     evidence = list(before["evidence_ids"])
     engine.add_condition(
@@ -92,7 +92,7 @@ def test_reopening_a_realised_task_makes_it_actionable_again(engine):
     engine.apply_event(kind="information", name="contrary-evidence", because="Contrary evidence arrived.")
     report = engine.navigate("task-review")["actionability"]
     assert report["actionable"] is True
-    current = engine.store.load()["realisations"]["task-review"]
+    current = engine.realisation("task-review")
     assert evidence[0] in current["evidence_ids"]
     assert current["status"] != "realised"
 

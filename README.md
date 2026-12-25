@@ -6,7 +6,7 @@ It is not a task list, a workflow engine, a calendar, or a job queue. A recommen
 
 The name recalls Jethro's advice in Exodus 18: distribute the work, and do not make one person the only judge of every case.
 
-This repository is usable on its own. It can later sit in the Abigail suite. It does not import Abigail, and this version does not integrate into Abigail's runtime. Supplier changes, where a Jethro requirement needed them, are on separate branches: Deborah pull request 27 and Tirzah pull request 95.
+This repository is usable on its own. It can later sit in the Abigail suite. It does not import Abigail, and this version does not integrate into Abigail's runtime. Supplier changes, where a Jethro requirement needed them, are on separate branches: Deborah pull request 27, and Tirzah pull request 97, which builds on pull request 94.
 
 ## Install
 
@@ -37,6 +37,14 @@ jethro navigate task-note
 jethro contract
 ```
 
+`jethro.json` in the current folder is the default store. To keep the workspace in a Tirzah record log, with Tirzah on `PYTHONPATH`:
+
+```bash
+jethro --store work-log init --tirzah
+jethro migrate jethro.json another-log --tirzah
+jethro --store work-log verify
+```
+
 With Deborah on `PYTHONPATH`:
 
 ```bash
@@ -54,11 +62,14 @@ The library entry is `jethro.Engine`. Errors are `jethro.JethroError` with a sta
 - `docs/responsibility-boundary.md` — what Jethro owns, and what it leaves to SCL, Abigail, Deborah, Hoglah and Tirzah
 - `docs/architecture.md` — workspace, relationships, pertinence, projection
 - `docs/deborah-limitations.md` — what Jethro reads from Deborah, including an export that carries control
-- `docs/persistence.md` — the local journal, and entity-level Tirzah persistence
+- `docs/persistence.md` — the two stores, why Tirzah's record log was chosen, and moving from 0.2
+- `docs/integration.md` — what Abigail and Noah can rely on
+- `docs/report-0.3.md` — what 0.3 did, measured results, limits and open questions
+- `benchmarks/run.py` — measures both stores; `benchmarks/results-0.3.0.json` is one run
 - `suppliers.lock.json` — the Deborah, Tirzah and Keturah revisions the integration tests import
 - `docs/navigation.md` — cards and projections for a future navigator
 - `examples/shape-specification.cairn.md` — the process the demonstration binds
-- `knowledge/` and `.scl/` — the product IOMR. Proposal `proposal-e5c02ff6d7ed1908160a2de5` is valid and unapproved. Canonical records stay empty until a reviewer approves it. `product_ready` is false.
+- `knowledge/` and `.scl/` — the product IOMR. The working model is proposal `proposal-e5c02ff6d7ed1908160a2de5`, which validates. It records what this version does and what is still open. Approval is optional and is not waited for.
 
 ## Tests
 

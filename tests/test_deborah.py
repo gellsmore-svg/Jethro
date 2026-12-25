@@ -316,3 +316,33 @@ def test_step_mode_rejects_an_unknown_step(engine):
     with pytest.raises(JethroError) as raised:
         engine.bind_process("task-draft", definition, mode="instance", reason="No instance id.")
     assert raised.value.code == "process.instance"
+
+
+def test_process_bindings_and_runs_survive_in_the_record_log(tmp_path):
+    from jethro.engine import Engine
+    from jethro.tirzah_store import TirzahStore
+
+    engine = Engine(TirzahStore(tmp_path / "log"))
+    text = EXAMPLE.read_text(encoding="utf-8")
+    definition = load_document(text, source_label="example")
+    mapping = engine.derive_tasks(definition, reason="Each step is work here.")
+    assert engine.store.load()["revision"] == 1  # one change, however many steps
+    task_id = mapping["draft"]
+    first = engine.navigate(task_id)["realising_process"]
+    run = engine.record_process_run(
+        task_id, run_definition(definition), because="Walked.", binding_id=first["binding_id"],
+    )
+    revised = load_document(text + "\n", source_label="example")
+    engine.rebind_process(task_id, revised, mode="step", steps=["draft"], reason="The text was revised.")
+
+    fresh = Engine(TirzahStore(tmp_path / "log"))
+    card = fresh.navigate(task_id)
+    assert card["realising_process"]["definition_id"] == revised["content_sha256"]
+    assert card["standing"]["outcome"] == "open"
+    # The run still names the binding it was made under, and that binding is still recorded.
+    under = fresh.store.related("runs", run["id"], "run_under")["items"][0]["id"]
+    assert under == first["binding_id"]
+    retired = fresh.store.record("relationships", under)
+    assert (retired["status"], retired["target"]) == ("retired", definition["content_sha256"])
+    assert [row["definition_id"] for row in card["realising_processes"]] == [revised["content_sha256"]]
+    assert "process_rebound" in [event["kind"] for event in fresh.history(task_id)]

@@ -9,15 +9,17 @@ import sys
 from jethro.contracts import public_contract
 from jethro.engine import Engine
 from jethro.errors import JethroError
+from jethro.migration import import_workspace, open_store
 from jethro.store import JsonStore
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="jethro", description="Project and inspect relational tasks.")
-    parser.add_argument("--store", default="jethro.json", help="workspace JSON path")
+    parser.add_argument("--store", default="jethro.json", help="a JSON journal, or the directory of a Tirzah record log")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("init", help="create an empty workspace")
+    init = sub.add_parser("init", help="create an empty workspace")
+    init.add_argument("--tirzah", action="store_true", help="keep it in a Tirzah record log")
     task = sub.add_parser("task", help="record or inspect a task")
     task_sub = task.add_subparsers(dest="task_command", required=True)
     add = task_sub.add_parser("add")
@@ -64,9 +66,15 @@ def main(argv: list[str] | None = None) -> int:
     realise.add_argument("--summary", required=True)
     realise.add_argument("--because", required=True)
 
-    reopen = sub.add_parser("reopen", help="reconsider a realised task")
-    reopen.add_argument("task_id")
-    reopen.add_argument("--because", required=True)
+    for name, text in (
+        ("reopen", "take a realised task up again"),
+        ("reconsider", "ask whether a realisation, and what relies on it, still suffices"),
+        ("confirm", "record that a reconsidered realisation still suffices"),
+    ):
+        command = sub.add_parser(name, help=text)
+        command.add_argument("task_id")
+        command.add_argument("--because", required=True)
+        _context(command)
 
     relate = sub.add_parser("relate", help="record a relationship")
     relate.add_argument("kind")
@@ -77,12 +85,25 @@ def main(argv: list[str] | None = None) -> int:
 
     project = sub.add_parser("project", help="print one view")
     project.add_argument("view")
-    project.add_argument("--participant")
-    project.add_argument("--intent")
+    _context(project)
+    project.add_argument("--limit", type=int, default=50)
 
-    navigate = sub.add_parser("navigate", help="print a navigation card")
-    navigate.add_argument("task_id")
-    navigate.add_argument("--participant")
+    for name, text in (("navigate", "print a navigation card"), ("explain", "print why, for whom, and what next")):
+        command = sub.add_parser(name, help=text)
+        command.add_argument("task_id")
+        _context(command)
+
+    history = sub.add_parser("history", help="print one page of a task's events, oldest first")
+    history.add_argument("task_id")
+    history.add_argument("--limit", type=int, default=50)
+    history.add_argument("--offset", type=int, default=0)
+
+    migrate = sub.add_parser("migrate", help="copy a workspace into a new store and check the copy")
+    migrate.add_argument("source")
+    migrate.add_argument("destination")
+    migrate.add_argument("--tirzah", action="store_true", help="write a Tirzah record log")
+
+    sub.add_parser("verify", help="replay a Tirzah record log and compare its index")
 
     inspect = sub.add_parser("deborah", help="inspect a Cairn process without copying it into tasks")
     inspect.add_argument("path")
@@ -114,7 +135,16 @@ def main(argv: list[str] | None = None) -> int:
                 "gaps": definition["gaps"],
             })
             return 0
-        engine = Engine(JsonStore(args.store))
+        if args.command == "migrate":
+            _print(import_workspace(args.source, _destination(args.destination, args.tirzah)))
+            return 0
+        engine = Engine(_destination(args.store, args.command == "init" and args.tirzah))
+        if args.command == "verify":
+            if not hasattr(engine.store, "verify"):
+                raise JethroError("store.verify", f"{args.store} is not a Tirzah record log")
+            report = engine.store.verify()
+            _print(report)
+            return 0 if report["matches"] else 1
         if args.command == "init":
             engine.store.save(engine.store.load())
             print(args.store)
@@ -150,24 +180,45 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "realise":
             _print(engine.record_realisation(args.task_id, summary=args.summary, because=args.because))
             return 0
-        if args.command == "reopen":
-            _print(engine.reopen(args.task_id, because=args.because))
+        if args.command in {"reopen", "reconsider", "confirm"}:
+            _print(getattr(engine, args.command)(args.task_id, because=args.because, **_named(args)))
             return 0
         if args.command == "relate":
             blocking = True if args.blocking else None
             _print(engine.relate(args.kind, args.source, args.target, reason=args.reason, blocking=blocking))
             return 0
         if args.command == "project":
-            _print(engine.project(args.view, participant=args.participant, intent=args.intent))
+            _print(engine.project(args.view, limit=args.limit, **_named(args)))
             return 0
-        if args.command == "navigate":
-            _print(engine.navigate(args.task_id, participant=args.participant))
+        if args.command in {"navigate", "explain"}:
+            _print(getattr(engine, args.command)(args.task_id, **_named(args)))
+            return 0
+        if args.command == "history":
+            _print(engine.history(args.task_id, limit=args.limit, offset=args.offset))
             return 0
     except (JethroError, OSError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     parser.error(f"unhandled command {args.command}")
     return 2
+
+
+def _context(parser) -> None:
+    parser.add_argument("--participant")
+    parser.add_argument("--intent")
+    parser.add_argument("--circumstance", action="append", default=[], help="repeat for several")
+
+
+def _named(args) -> dict:
+    return {"participant": args.participant, "intent": args.intent, "circumstances": args.circumstance or None}
+
+
+def _destination(path: str, tirzah: bool):
+    if tirzah:
+        from jethro.tirzah_store import TirzahStore
+
+        return TirzahStore(path)
+    return open_store(path)
 
 
 def _print(payload) -> None:

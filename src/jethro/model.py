@@ -7,12 +7,15 @@ Pertinence, commitment, execution and realisation are separate facts.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import uuid
 from typing import Any
 
-SCHEMA = "jethro.workspace.v2"
+SCHEMA = "jethro.workspace.v3"
+PREVIOUS_SCHEMA = "jethro.workspace.v2"
 LEGACY_SCHEMA = "jethro.workspace.v1"
+ACCEPTED_SCHEMAS = {SCHEMA, PREVIOUS_SCHEMA, LEGACY_SCHEMA}
 
 # Identifiers stay inside the token Tirzah's experimental consumer accepts,
 # so the same id can be an entity key without renaming.
@@ -53,6 +56,11 @@ RESPECTS = (
 CONTRIBUTIONS = ("complementary", "collaborative", "verification", "delegated", "process")
 OUTCOME_STANDINGS = ("open", "realised", "under_reconsideration", "superseded")
 
+# Whether a dependent's outcome relies on the prerequisite's outcome, or only
+# waits for it to happen first. Unstated means the outcome is relied on.
+RELIANCES = {"outcome", "order_only"}
+RECONSIDERATION_STATUSES = ("pertinent", "answered", "confirmed", "withdrawn")
+
 PERTINENCE_STATUSES = {"potential", "pertinent", "deferred", "unnecessary"}
 BASES = {"stated", "inferred", "recommended"}
 COMMITMENT_KINDS = {"proposed_for", "undertaken_by"}
@@ -78,8 +86,22 @@ def empty_workspace() -> dict[str, Any]:
         "recurrences": {},
         "deliveries": {},
         "dissonances": {},
+        "reconsiderations": {},
+        "archives": {},
         "events": [],
     }
+
+
+def standing_id(task_id: str) -> str:
+    """The identity of a task's realisation. It is not the task's identity."""
+    return _derived_id("rlz", task_id)
+
+
+def _derived_id(prefix: str, record_id: str) -> str:
+    candidate = f"{prefix}-{record_id}"
+    if ID_TOKEN.fullmatch(candidate):
+        return candidate
+    return f"{prefix}-{hashlib.sha256(record_id.encode('utf-8')).hexdigest()[:16]}"
 
 
 def canonical_scope(context: dict[str, Any]) -> str:
@@ -104,28 +126,62 @@ def canonical_scope(context: dict[str, Any]) -> str:
 
 
 def migrate_workspace(data: dict[str, Any]) -> dict[str, Any]:
-    """Read a 0.1 workspace. Execution records gain their own identities."""
-    if data.get("schema") == LEGACY_SCHEMA:
-        migrated = {}
-        for key, record in (data.get("executions") or {}).items():
-            row = dict(record)
-            row.setdefault("task_id", key)
-            if "id" not in row or row["id"] == key:
-                row["id"] = f"exec-{key}"
-            if row.get("status") == "begun":
-                row["status"] = "in_progress"
-            row.setdefault("history", [])
-            row.setdefault("contribution", None)
-            row.setdefault("purpose", None)
-            migrated[row["id"]] = row
-        data["executions"] = migrated
-        data["schema"] = SCHEMA
+    """Read a 0.1 or 0.2 workspace. A current workspace is returned as it is.
+
+    0.1 and 0.2 kept a growing history inside each realisation and execution.
+    That record is moved, unchanged, into ``archives``, and the current record
+    keeps only its present state. Later history is the independent events.
+    Earlier events are left exactly as they were written.
+    """
     blank = empty_workspace()
     for key, value in blank.items():
-        if key not in data:
-            data[key] = [] if isinstance(value, list) else ({} if isinstance(value, dict) else value)
-    data.setdefault("revision", 0)
+        data.setdefault(key, value)
+    data["revision"] = int(data["revision"] or 0)
+    if data["schema"] == SCHEMA:
+        return data
+    if data["schema"] == LEGACY_SCHEMA:
+        executions = {}
+        for key, record in data["executions"].items():
+            row = {"contribution": None, "purpose": None, "redundancy": None, "task_id": key, **record}
+            if row.get("id") in {None, key}:
+                row["id"] = _derived_id("exec", key)
+            if row.get("status") == "begun":
+                row["status"] = "in_progress"
+            executions[row["id"]] = row
+        data["executions"] = executions
+    for key, row in list(data["executions"].items()):
+        if row.get("history"):
+            _archive(data, "executions", row["id"], row["task_id"], row)
+        data["executions"][key] = {name: value for name, value in row.items() if name != "history"}
+    for key, row in list(data["realisations"].items()):
+        task_id = row.get("task_id") or key
+        record_id = standing_id(task_id)
+        _archive(data, "realisations", record_id, task_id, row)
+        evidence = list(row.get("evidence_ids") or [])
+        realised = sum(1 for entry in row.get("history") or [] if entry.get("status") == "realised")
+        data["realisations"][key] = {
+            "id": record_id,
+            "task_id": task_id,
+            "status": row.get("status") or "open",
+            "because": row.get("because") or "",
+            "at": row.get("at"),
+            "evidence_id": evidence[-1] if evidence else None,
+            "realised_count": realised or int(row.get("status") == "realised"),
+        }
+    data["schema"] = SCHEMA
     return data
+
+
+def _archive(data: dict[str, Any], collection: str, record_id: str, task_id: str, row: dict) -> None:
+    archive_id = _derived_id("arc", record_id)
+    data["archives"][archive_id] = {
+        "id": archive_id,
+        "collection": collection,
+        "record_id": record_id,
+        "task_id": task_id,
+        "schema": data["schema"],
+        "record": row,
+    }
 
 
 def new_id(prefix: str) -> str:

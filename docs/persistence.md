@@ -1,17 +1,89 @@
 # Persistence
 
-`JsonStore` is the store that keeps Jethro independently usable. It keeps one workspace in memory and appends each committed change to a journal, schema `jethro.journal.v1`. A save carries the revision it read. A second writer that still holds the older revision is refused with `store.conflict`, so one update does not silently replace another. A torn final line is not a commit. The next open ignores it. A legacy single-document snapshot still loads, and the next save rewrites it as a journal. There is no second database inside Jethro.
+Jethro has two stores. They hold the same workspace and behave the same through `Engine`.
 
-`TirzahStore` implements the same `load` and `save` pair on Tirzah's experimental consumer, API version 1. The consumer defines sources, entities, grounded assertions and revisions. It does not define a task. Jethro chooses the type tokens `item` and `record`, the relation names from its own vocabulary, and a contract named `relations` in scope `jethro`.
+| | `JsonStore` | `TirzahStore` |
+|---|---|---|
+| Needs | nothing | the Tirzah revision in `suppliers.lock.json` |
+| Authoritative file | one append-only journal | Tirzah's append-only `records.jsonl` |
+| Index | none; the journal is read into memory | derived `index.sqlite`, rebuilt from the log |
+| Earlier states | events only | any earlier workspace revision |
+| Read one record without the workspace | no | yes |
 
-Each task, participant, intention, relationship, execution, realisation, event and other record is its own source. A manifest names the exact source revisions that belong to one workspace revision. That manifest is published by updating `src-workspace`. An interrupted save that has not published the manifest leaves the previous revision in place. Load reads those exact revisions. It does not treat one selected mapping as the whole workspace.
+Use `JsonStore` for one person or a small tool. Use `TirzahStore` where several programs share tasks, where earlier states matter, or where other Digital Mind components should follow the relationships.
 
-Active relationships are also assertions between item entities, grounded by the relationship's source. `described_by` grounds each item in its record entity. `work` records are not used. A finished job is not an outcome. A selected mapping is one page of the graph, for a Tirzah reader. It is not a second copy of the workspace.
+## Why Tirzah's record log
 
-Per-source text stays within 64 KiB. One transaction stays within 32 operations, and Jethro writes in smaller chunks. One mapping page stays small enough that its closure stays within 128 records. A record that does not fit a Tirzah key of 80 characters raises `tirzah.bounds` before any write, as does a single record over 64 KiB. The JSON file cap is Tirzah's store cap, which is separate from those per-operation limits. The pinned Tirzah revision raises that file cap above one mebibyte. Jethro does not remove Tirzah's per-operation limits.
+Three choices were open.
 
-The administrator is `jethro-host`. A reader principal `jethro-reader` is granted read on the scope. The adapter does not grant export.
+- **Tirzah's experimental snapshot store**, which 0.2 used. It rewrites one JSON document and limits each source to 64 KiB. Pull request 95 raises the document limit from 1 to 32 MiB. A larger limit is still a limit, and every save still rewrites the document. Jethro no longer needs that pull request. It stays open for any other consumer.
+- **A database inside Jethro.** This would repeat what Tirzah supplies.
+- **Tirzah's ledger and record log**, from pull request 94. Readable records are authoritative, and SQLite is only an index. Entities, assertions, supersession and transactions are generic, so no Jethro meaning enters Tirzah.
 
-A 0.1 file that stored the whole workspace as `src-journal` is refused with `tirzah.divergence`. It is not silently imported.
+The third was chosen. Testing found faults in the record log, and they are corrected in Tirzah pull request 97 as generic behaviour:
+
+- A process that already had the log open could miss a commit whose writer had stopped, or keep using an index that another process had replaced. Its next write then went missing from the index.
+- After a half-written line, the next write made the log unreadable.
+- A write that failed part way was reported as a success.
+- Following a relationship backwards read the whole instance.
+- There was no way to read several things from one state, to check the index against the log, or to rebuild it on request.
+
+Tirzah's document memory and its experimental JSON and MongoDB modes are unchanged.
+
+## How a workspace is held in Tirzah
+
+The mapping is in `jethro/tirzah_store.py`. Tirzah does not know it.
+
+- Every record is an entity named `{collection}:{record id}`. A task and its realisation cannot share an identity. In 0.2 they did, and one replaced the other.
+- Events, results, runs and archives never change, so the entity holds the record. Tirzah refuses a different body for the same entity. Jethro refuses to remove one, or to edit the event history.
+- Every other record's state is a `record_state` assertion. A change supersedes it, and the earlier state stays.
+- A relationship is also an assertion between the two entities, named by its kind. `proposed_for` is recorded as `proposed`, and other relationships as `accepted`. Retiring a relationship retracts the assertion and keeps the record.
+- References such as `realisation_of`, `executed_by` and `concerns` are assertions too, so one task's history can be read without loading the workspace.
+
+## Transactions
+
+One operation, or one `Engine.batch`, is one Tirzah transaction and one line in the log. The records, their relationships and the workspace revision are published together or not at all.
+
+- **Conflict.** The revision is checked inside the transaction. A save based on an older revision raises `store.conflict` and changes nothing. Read again and repeat the operation.
+- **Failure before the line is complete.** The log is cut back, the index is rolled back, the workspace in memory is put back, and the error is raised.
+- **Failure after the line is complete.** The change is published. The index is rebuilt from the log, and the call succeeds.
+- **A process that stops.** The next reader or writer cuts off an unfinished line, or takes up a finished one, before it does anything else.
+- **Reading.** A reader holds a shared lock, so it sees one published state.
+
+`jethro verify` replays the log and compares it with the index. Deleting `index.sqlite` loses nothing. To move or back up a workspace, copy `records.jsonl`.
+
+`JsonStore` gives the same guarantees to operations, batches and conflicts. Its journal is schema `jethro.journal.v2`.
+
+## Bounded reads
+
+`TirzahStore` reads these from the index: `record`, `revisions`, `related`, `task_history` and `load_at`. The first four do not load the workspace. `revisions`, `related` and `task_history` take `limit` and `offset`.
+
+`Engine` works on a workspace in memory. It reads the whole workspace when it opens and after another program writes. The [report](report-0.3.md) has the measured cost.
+
+## Moving from 0.1 or 0.2
+
+A JSON workspace needs no command. Jethro reads it, and the first save writes a complete new journal and keeps the old file beside it with `.bak` added. Jethro 0.2 refuses a 0.3 journal.
+
+To move any workspace into a record log, or back out of one:
+
+```bash
+jethro migrate old-workspace.json new-log --tirzah
+jethro migrate new-log exported.json
+```
+
+The source is not changed. The destination must be empty, and it is read back and compared before the command reports success. An event records where the workspace came from.
+
+The same command reads a 0.2 Tirzah snapshot. In 0.2 the first realisation recorded through Tirzah replaced the task's own record, and the workspace could then not be loaded. The replaced record is still in the snapshot as an earlier revision. The import takes it from there and lists it under `recovered`. A snapshot over 1 MiB can only be opened by the Tirzah revision of pull request 95, so put that revision on the path for this one step and import to JSON. A 0.1 snapshot, which held the workspace as one source, is refused.
+
+What changes in the workspace:
+
+- Realisations and executions no longer contain their history. The original record is kept, unchanged, in `archives`, and `Engine.realisation` returns the whole history and evidence.
+- Code that read `store.load()["realisations"][task]["evidence_ids"]` or `["history"]` should use `Engine.realisation(task)`.
+- When a task is reopened, its dependents' recorded standing no longer changes. Use `Engine.realisation(task)["status"]`, a card or a projection, which compute the standing for a context.
+- Events written before the move are not altered.
+
+Jethro 0.2 refused files written by 0.1. Jethro 0.3 reads them.
+
+**If you gave Jethro 0.2 a workspace as one line of JSON**, for example an exported `store.load()`, check that file. The first 0.2 save kept only the records that changed in that save, and without a final newline the file was read as empty. Files that Jethro itself wrote are not affected. Jethro 0.3 corrects both faults. It cannot recover what 0.2 already dropped.
 
 Nothing in either store runs on a timer.
