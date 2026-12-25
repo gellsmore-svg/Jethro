@@ -6,7 +6,7 @@ and no copy of what it names. A reference gives no permission.
 
 ``read_ref`` also reads what Jethro 0.4 wrote, ``owner:kind:identifier@revision``.
 That form could not say which mind was meant, so the instance stays unstated
-until ``Engine.state_instance`` says it.
+until ``Engine.state_instance`` says it, except where the identifier holds it.
 """
 
 from __future__ import annotations
@@ -30,7 +30,8 @@ except ImportError as exc:  # pragma: no cover - depends on the installation
 __all__ = ["REFERENCE_CONTRACT", "Ref", "read_ref", "evidence_key", "own_ref", "described", "RevisionOrder"]
 
 _COLON = re.compile(r"[a-z][a-z0-9._-]*:[a-z][a-z0-9._-]*:.+", re.DOTALL)
-_SCL = re.compile(r"([a-z0-9][a-z0-9.-]*)::([a-z][a-z0-9-]*)")
+_MIND = re.compile(r"(mind-[0-9a-f]+)/(.+)", re.DOTALL)
+_INSIDE = {"scl": re.compile(r"([a-z0-9][a-z0-9.-]*)::([a-z][a-z0-9-]*)"), "abigail": _MIND, "mahalath": _MIND}
 
 
 def read_ref(value: "Ref | str | dict[str, Any]") -> Ref:
@@ -45,8 +46,14 @@ def read_ref(value: "Ref | str | dict[str, Any]") -> Ref:
 
 
 def _whole(ref: Ref) -> Ref:
-    """0.4 kept an SCL model's name inside the identifier. It is the instance."""
-    found = _SCL.fullmatch(ref.identifier) if ref.authority == "scl" and ref.instance is None else None
+    """The earlier form had no place for an instance, so some wrote it into the identifier.
+
+    SCL's was ``model::record``. Abigail M3.8 writes ``mind-3f9a21c4/u-1`` for
+    what belongs to one mind. Read as they stand, neither would be the same
+    thing as the shared form of the same reference.
+    """
+    form = _INSIDE.get(ref.authority) if ref.instance is None else None
+    found = form.fullmatch(ref.identifier) if form else None
     return replace(ref, instance=found[1], identifier=found[2]) if found else ref
 
 

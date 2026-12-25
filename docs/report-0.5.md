@@ -30,7 +30,7 @@
 | a restored source, including one that grew past the old position | `test_recovery.py` |
 | workspaces written by 0.3.0 and 0.4.0, on both stores | `test_migration.py` |
 
-Abigail's side is a stand-in that keeps a real Tirzah log (`tests/fixtures/mind.py`). Abigail itself was not run against 0.5.
+Abigail's side is a stand-in that keeps a real Tirzah log (`tests/fixtures/mind.py`). Abigail's own task tests, on its M3.8 branch, were also run with 0.5 in place of 0.4. [integration.md](integration.md) lists what has to change there.
 
 ## Measured
 
