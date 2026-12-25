@@ -209,7 +209,7 @@ def test_store_round_trip_and_rejection(tmp_path):
     engine.add_task("Persist me.", task_id="task-kept", basis="stated", origin="Recorded.")
     text = path.read_text(encoding="utf-8")
     assert text.endswith("\n")
-    assert json.loads(text.splitlines()[0])["schema"] == "jethro.journal.v1"
+    assert json.loads(text.splitlines()[0])["schema"] == "jethro.journal.v2"
     assert JsonStore(path).load()["schema"] == empty_workspace()["schema"]
     reloaded = Engine(JsonStore(path), clock=lambda: "2026-12-24T00:00:01+00:00")
     assert reloaded.get_task("task-kept")["statement"] == "Persist me."

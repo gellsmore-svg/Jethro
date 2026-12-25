@@ -1,12 +1,16 @@
 # Architecture
 
-Jethro 0.2.0 is a Python library and a command-line interface. It has no runtime dependencies. Deborah, Tirzah and Keturah are optional imports. Jethro uses their public contracts at the revisions in `suppliers.lock.json`. It does not modify Abigail, and it does not integrate into Abigail's runtime.
+Jethro 0.3.0 is a Python library and a command-line interface. It has no runtime dependencies. Deborah, Tirzah and Keturah are optional imports. Jethro uses their public contracts at the revisions in `suppliers.lock.json`. It does not modify Abigail, and it does not integrate into Abigail's runtime.
 
 The normative split with SCL, Abigail, Deborah, Hoglah and Tirzah is in [responsibility-boundary.md](responsibility-boundary.md).
 
 ## Workspace
 
-One workspace is schema `jethro.workspace.v2`. The collections are tasks, participants, intents, outcomes, circumstances, results, relationships, pertinences, executions, realisations, conditions, definitions, runs, recurrences, deliveries, dissonances and events.
+One workspace is schema `jethro.workspace.v3`. The collections are tasks, participants, intents, outcomes, circumstances, results, relationships, pertinences, executions, realisations, conditions, definitions, runs, recurrences, deliveries, dissonances, reconsiderations, archives and events.
+
+A task and its realisation are different records with different identities. The realisation holds the current standing and names its latest evidence. Its history is the events and results that refer to it, so no record contains a copy of the records before it. An event names records by identity, with their state and wording at that point.
+
+An operation is one saved change. `Engine.batch` makes several operations one saved change. If an operation raises, or its save is refused, the workspace is put back as it was.
 
 A task has an id, a statement, a basis (`stated`, `inferred` or `recommended`), an origin note, and timestamps. It has no status field, no priority and no due date. `created_at` is provenance. The id matches `[A-Za-z][A-Za-z0-9_-]{0,79}`.
 
@@ -46,7 +50,27 @@ Two participants can execute one task without creating a second task identity. E
 
 Reopening a task keeps the earlier realisation and makes the current standing subject to reconsideration. The task is actionable again. The historical evidence remains. A successor task and a recurring instance are new identities. `succeed` does not mark the earlier task superseded. `supersede` is explicit.
 
-When a realised prerequisite is reopened, only its direct dependents whose current standing is realised move to reconsideration. Other completed work is left in place. An unnecessary prerequisite does not release a depender. A prerequisite that is not yet realised simply makes the depender wait again.
+An unnecessary prerequisite does not release a depender. A prerequisite that is not yet realised simply makes the depender wait again.
+
+## Reconsideration
+
+Changed evidence makes it pertinent to ask whether a realisation still suffices. It does not show that the realisation is invalid.
+
+`reconsider` raises that question for a task and for every realised task whose outcome relies on it, however far away. `reopen` does the same and also makes the task pertinent again. Only the reopened task's recorded standing changes, and only when no context is given. Every other task gets a notice, and its standing is computed from the notices that apply.
+
+A reconsideration belongs to a participant, an intent, circumstances, or none of these. The same realisation can suffice in one context while it is reconsidered in another.
+
+Reliance follows active blocking relationships, from prerequisite to dependent. A non-blocking `enables` does not carry it. A blocking relationship whose detail has `reliance: order_only` makes the dependent wait and does not carry reconsideration, because the dependent's outcome does not use the prerequisite's. A dependent that was never realised has nothing to reconsider, and a realised task beyond it is still reached.
+
+A notice names its reason, evidence, context, origin and the way it was reached. A task has at most one open notice for one origin and context, whichever of several paths lead to it, so cycles and diamonds end. The same reason delivered again adds nothing. A different reason asks again.
+
+A notice closes in one of three ways:
+
+- `answered` — the task was realised again. Tasks that rely on it keep their notices, because the result they relied on has been replaced.
+- `confirmed` — `confirm` records that the existing realisation still suffices.
+- `withdrawn` — every path from the origin now passes through a confirmed task, or the task was superseded.
+
+Reconsideration does not create a task. `succeed` does, when the work is different work.
 
 Standing labels can apply together. They are not one state machine. They include potentially pertinent, pertinent, recommended, undertaken, ready to begin, currently in progress, paused, waiting on dependency, deferred, subject to reconsideration, realised, unnecessary and superseded.
 
@@ -66,12 +90,12 @@ Retiring an event condition stops its later effect and keeps the historical reco
 
 ## Persistence and discovery
 
-`JsonStore` is the standalone store: an append-only journal, or memory when no path is given. A save that was based on an older revision is refused. Each record is its own Tirzah source, and the standalone journal remains usable without Tirzah. See [persistence.md](persistence.md).
+`JsonStore` is the standalone store: an append-only journal, or memory when no path is given. A save that was based on an older revision is refused. `TirzahStore` keeps the workspace in a Tirzah record log. The authoritative Tirzah record is an append-only JSONL log, and the SQLite file is a derived index. The standalone journal remains usable without Tirzah. See [persistence.md](persistence.md).
 
 `build_manifest` uses Keturah's manifest contract when that package imports, and the same dictionary shape otherwise. The manifest is for discovery. It is not an MCP server and it does not authorise a call.
 
 ## Public surface
 
-Callers that should not import internals use `Engine`, `JethroError`, `jethro.projection.v2`, `jethro.navigation.v2`, and `jethro contract` (`jethro.public.v2`). See [navigation.md](navigation.md).
+Callers that should not import internals use `Engine`, `JethroError`, `jethro.projection.v2`, `jethro.navigation.v2`, `jethro.explanation.v1`, and `jethro contract` (`jethro.public.v2`). See [navigation.md](navigation.md).
 
-Abigail's later integration boundary is this public surface. Abigail may supply an inferred task and an event. Jethro assigns no authority from that input. This version does not call Abigail.
+Abigail's later integration boundary is this public surface, described in [integration.md](integration.md). Abigail may supply an inferred task and an event. Jethro assigns no authority from that input. This version does not call Abigail.

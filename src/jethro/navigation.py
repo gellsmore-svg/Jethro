@@ -8,10 +8,37 @@ from __future__ import annotations
 from typing import Any
 
 from jethro.errors import JethroError
-from jethro.projection import blocking_cycles, blocking_dependencies, explain, standing_of
+from jethro.projection import (
+    applies,
+    blocking_cycles,
+    blocking_dependencies,
+    explain,
+    outcome_history,
+    reconsideration_path,
+    reliance_network,
+    standing_of,
+)
+
+HISTORY_LIMIT = 100
 
 
-def card(workspace: dict[str, Any], task_id: str, *, participant: str | None = None) -> dict[str, Any]:
+def card(
+    workspace: dict[str, Any],
+    task_id: str,
+    *,
+    participant: str | None = None,
+    intent: str | None = None,
+    circumstances: list[str] | None = None,
+    history_limit: int | None = HISTORY_LIMIT,
+) -> dict[str, Any]:
+    """One task in one context.
+
+    ``history`` and ``historical_outcomes`` hold the latest entries, oldest
+    first. The totals say how many there are, and ``Engine.history`` pages them.
+    """
+    if history_limit is not None and history_limit < 1:
+        raise JethroError("history.page", "history_limit must be at least 1")
+    context = {"participant": participant, "intent": intent, "circumstances": circumstances}
     task = workspace["tasks"].get(task_id)
     if task is None:
         raise JethroError("task.missing", f"unknown task {task_id}")
@@ -31,9 +58,9 @@ def card(workspace: dict[str, Any], task_id: str, *, participant: str | None = N
         other = rel["target"] if rel["source"] == task_id else rel["source"]
         direction = "out" if rel["source"] == task_id else "in"
         if rel["kind"] == "serves_intent" and direction == "out":
-            intent = workspace["intents"].get(other)
-            if intent:
-                purposes.append({"intent_id": other, "statement": intent["statement"], "reason": rel["reason"]})
+            served = workspace["intents"].get(other)
+            if served:
+                purposes.append({"intent_id": other, "statement": served["statement"], "reason": rel["reason"]})
         elif rel["kind"] == "contributes_to_outcome" and direction == "out":
             outcome = workspace["outcomes"].get(other)
             if outcome:
@@ -145,6 +172,9 @@ def card(workspace: dict[str, Any], task_id: str, *, participant: str | None = N
         for row in workspace.get("dissonances", {}).values()
         if task_id in (row.get("path") or [])
     ]
+    outcomes = outcome_history(workspace, task_id)
+    standing = standing_of(workspace, task_id, **context)
+    latest = -history_limit if history_limit else 0
     return {
         "schema": "jethro.navigation.v2",
         "task": {
@@ -159,24 +189,111 @@ def card(workspace: dict[str, Any], task_id: str, *, participant: str | None = N
         "related_tasks": related,
         "realising_process": processes[0] if processes else None,
         "realising_processes": processes,
-        "dependencies": blocking_dependencies(workspace, task_id),
+        "dependencies": blocking_dependencies(workspace, task_id, **context),
         "enabling": enabling,
         "pertinence": pertinence,
-        "standing": standing_of(workspace, task_id, participant),
+        "standing": standing,
         "executions": executions,
-        "actionability": explain(workspace, task_id, participant),
-        "history": history,
-        "historical_outcomes": list((realisation or {}).get("history") or []),
+        "actionability": explain(workspace, task_id, **context),
+        "history": history[latest:],
+        "history_total": len(history),
+        "historical_outcomes": outcomes[latest:],
+        "historical_outcomes_total": len(outcomes),
+        "realisation": None if realisation is None else dict(realisation),
+        "reconsiderations": [
+            {
+                **note,
+                **reconsideration_path(workspace, note),
+                "applies": applies(note["context"], **context),
+            }
+            for note in workspace["reconsiderations"].values()
+            if note["task_id"] == task_id and note["status"] == "pertinent"
+        ],
+        "affects": [
+            {"task_id": step["task_id"], "depth": step["depth"], "reached_from": step["reached_from"]}
+            for step in reliance_network(workspace, task_id)[1:]
+        ],
         "succession": {
             "predecessors": predecessors,
             "successors": successors,
             "recurrence": recurrence,
-            "reopened": (realisation or {}).get("status") == "under_reconsideration",
+            "reopened": standing["outcome"] == "under_reconsideration",
         },
         "conditions": conditions,
         "dependency_dissonance": dissonance,
         "evidence": evidence,
         "arose_from": arose,
+    }
+
+
+def explanation(
+    workspace: dict[str, Any],
+    task_id: str,
+    *,
+    participant: str | None = None,
+    intent: str | None = None,
+    circumstances: list[str] | None = None,
+) -> dict[str, Any]:
+    """Answers to the questions a participant asks about a task, from recorded facts.
+
+    An empty answer means nothing is recorded. It is not filled in.
+    """
+    seen = card(
+        workspace, task_id, participant=participant, intent=intent, circumstances=circumstances, history_limit=10,
+    )
+    context = {"participant": participant, "intent": intent, "circumstances": circumstances}
+    detail = seen["actionability"]["pertinence_detail"]
+    task = seen["task"]
+    intents = []
+    for purpose in seen["purpose"]:
+        intent_id = purpose.get("intent_id") or workspace["outcomes"][purpose["outcome_id"]].get("intent_id")
+        served = workspace["intents"].get(intent_id) or {}
+        intents.append({**purpose, "intent_id": intent_id, "holder": served.get("holder")})
+    waiting = [dep for dep in seen["dependencies"] if not dep["met"]]
+    return {
+        "schema": "jethro.explanation.v1",
+        "task_id": task_id,
+        "statement": task["statement"],
+        "context": {**context, "circumstances": list(circumstances or [])},
+        "why_it_exists": {
+            "basis": task["basis"],
+            "origin": task["origin"],
+            "arose_from": seen["arose_from"],
+            "predecessors": seen["succession"]["predecessors"],
+            "recurrence": seen["succession"]["recurrence"],
+        },
+        "whose_intent": intents,
+        "why_pertinent_now": {
+            "status": detail["status"], "because": detail["because"], "assessments": detail["assessments"],
+        },
+        "to_whom": [
+            {"scope": row["scope"], "context": row["context"], "status": row["status"], "because": row["because"]}
+            for row in seen["pertinence"]
+        ],
+        # A recommendation is somebody's suggestion. Only an undertaking is that participant's commitment.
+        "undertaken_by": [row for row in seen["participants"] if row["role"] == "undertaken"],
+        "recommended_to": [row for row in seen["participants"] if row["role"] == "proposed"],
+        "happening_now": {
+            "standing": seen["standing"]["labels"],
+            "executions": [row for row in seen["executions"] if row["status"] in {"in_progress", "paused"}],
+        },
+        "preventing_progress": {
+            "actionable": seen["actionability"]["actionable"],
+            "because": [] if seen["actionability"]["actionable"] else seen["actionability"]["because"],
+            "waiting_on": waiting,
+            "dissonance": seen["actionability"]["dependency_dissonance"],
+        },
+        "realisation": {
+            "standing": seen["standing"]["outcome"],
+            "evidence": [row for row in seen["evidence"] if row["establishes_outcome"]],
+            "other_evidence": [row for row in seen["evidence"] if not row["establishes_outcome"]],
+        },
+        "what_changed": [
+            {"at": event["at"], "kind": event["kind"], "reason": event["reason"], "event_id": event["id"]}
+            for event in seen["history"]
+        ],
+        "being_reconsidered": [note for note in seen["reconsiderations"] if note["applies"]],
+        "may_affect": seen["affects"],
     }
 
 

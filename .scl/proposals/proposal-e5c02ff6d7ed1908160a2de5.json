@@ -368,7 +368,7 @@
       "question": {
         "ID": "OQ-004",
         "Question": "When a prerequisite can no longer be realised, is that different from marking it unnecessary?",
-        "Context": "An unnecessary prerequisite does not release tasks that depend on it. Reopening a realised prerequisite reconsiders only the direct dependents whose current standing is realised, and it does not erase unrelated completed work. It remains open whether a prerequisite that can no longer be realised needs a fact other than unnecessary.",
+        "Context": "An unnecessary prerequisite does not release tasks that depend on it. Reconsidering a realised prerequisite raises a contextual notice on every realised task that relies on it, and it does not erase completed work. It remains open whether a prerequisite that can no longer be realised needs a fact other than unnecessary.",
         "Raised by": "Grok",
         "Date raised": "2026-12-24",
         "Status": "open",
@@ -530,14 +530,15 @@
         "id": "requirement-addressable-persistence",
         "type": "Requirement",
         "name": "Address records individually and keep a standalone journal",
-        "description": "The system SHALL keep a standalone journal that does not require Tirzah, and when Tirzah is used SHALL address tasks, participants, relationships, executions and events as individual sources.",
+        "description": "The system SHALL keep a standalone journal that does not require Tirzah, and when Tirzah is used SHALL give every independently meaningful record its own identity in Tirzah's record log.",
         "status": "proposed",
         "metadata": {
           "basis": "inferred",
-          "inference": "The monolithic journal mirror was replaced. Tirzah's per-operation limits remain. Jethro does not keep a second semantic database.",
-          "acceptance": "Given eighty tasks whose stored text exceeds one mebibyte in total, when they are saved through the pinned Tirzah consumer and reloaded, then all eighty are present, and one record over 64 KiB is refused before a write.",
+          "inference": "Tirzah's ledger and record log replace the experimental snapshot, whose per-source and per-file limits no longer apply. Jethro does not keep a second semantic database.",
+          "acceptance": "Given eighty tasks whose stored text exceeds one mebibyte in total and one task over 64 KiB, when they are saved through the pinned Tirzah record log and reloaded, then all are present.",
           "evidence": [
-            "architecture:knowledge/sources/architecture.md#Each record is its own Tirzah source, and the standalone journal remains usable without Tirzah."
+            "architecture:knowledge/sources/architecture.md#The authoritative Tirzah record is an append-only JSONL log, and the SQLite file is a derived index.",
+            "architecture:knowledge/sources/architecture.md#The standalone journal remains usable without Tirzah."
           ]
         }
       }
@@ -609,13 +610,342 @@
       }
     },
     {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-distinct-record-identity",
+        "type": "Requirement",
+        "name": "Give a task and its realisation different identities",
+        "description": "The system SHALL give tasks, realisations, participants, undertakings, executions, evidence, events, assessments, conditions, process definitions and relationships identities that do not depend on another record's identity, state or storage location.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "In 0.2 a task and its realisation shared one Tirzah key, and one replaced the other. An identity qualified by collection cannot collide.",
+          "acceptance": "Given a realised task in the record log, when each entity is listed, then the task and its realisation are different entities joined by a realisation_of relationship.",
+          "evidence": [
+            "architecture:knowledge/sources/architecture.md#A task and its realisation are different records with different identities.",
+            "persistence:knowledge/sources/persistence.md#A task and its realisation cannot share an identity."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-distinct-record-identity-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-distinct-record-identity",
+        "to": "model-project-tasks",
+        "rationale": "Give a task and its realisation different identities constrains task projection."
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-historical-references",
+        "type": "Requirement",
+        "name": "Refer to history by identity",
+        "description": "The system SHALL keep historical events, results and process runs as independent unchanging records, and SHALL NOT copy earlier records into later ones.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "The 0.2 history grew with the square of the number of changes, because each record and event held the history before it.",
+          "acceptance": "Given one task reopened and realised three hundred times, when the log is measured, then each block of fifty cycles adds the same amount within two per cent and all 601 changes of standing can be read.",
+          "evidence": [
+            "architecture:knowledge/sources/architecture.md#Its history is the events and results that refer to it, so no record contains a copy of the records before it."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-historical-references-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-historical-references",
+        "to": "model-project-tasks",
+        "rationale": "Refer to history by identity constrains task projection."
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-atomic-operation",
+        "type": "Requirement",
+        "name": "Publish an operation whole or not at all",
+        "description": "The system SHALL publish a changed workspace and its relationships as one change, SHALL leave no part of a failed operation, and SHALL refuse a save based on an older revision.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "The transaction, lock and recovery belong to Tirzah. The revision check and the operation boundary belong to Jethro.",
+          "acceptance": "Given writers that are killed at arbitrary points, when the workspace is read, then no task lacks the relationship written with it and the replayed log equals the index.",
+          "evidence": [
+            "persistence:knowledge/sources/persistence.md#The records, their relationships and the workspace revision are published together or not at all.",
+            "persistence:knowledge/sources/persistence.md#A save based on an older revision raises `store.conflict` and changes nothing."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-atomic-operation-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-atomic-operation",
+        "to": "model-project-tasks",
+        "rationale": "Publish an operation whole or not at all constrains task projection."
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-derived-index",
+        "type": "Requirement",
+        "name": "Treat the index as derived",
+        "description": "The system SHALL be able to discard the Tirzah index and rebuild the same workspace from the authoritative log.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "SQLite is never a second source of truth.",
+          "acceptance": "Given a workspace in the record log, when every file except the log is deleted, then the reopened workspace is equal and verification matches.",
+          "evidence": [
+            "persistence:knowledge/sources/persistence.md#Readable records are authoritative, and SQLite is only an index."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-derived-index-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-derived-index",
+        "to": "model-project-tasks",
+        "rationale": "Treat the index as derived constrains task projection."
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-network-reconsideration",
+        "type": "Requirement",
+        "name": "Carry reconsideration as far as reliance",
+        "description": "The system SHALL raise a reconsideration for every realised task whose outcome relies on a reconsidered prerequisite, SHALL state its reason, origin and path, and SHALL raise at most one open reconsideration per task, origin and context.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "0.2 reached direct dependents only. Changed evidence is a reason to look again and is not evidence of invalidity.",
+          "acceptance": "Given A enables B and B enables C with blocking, all realised, when A is reconsidered, then C names the path through A and B, and a repeated reason, a cycle or a second path adds no other notice.",
+          "evidence": [
+            "architecture:knowledge/sources/architecture.md#`reconsider` raises that question for a task and for every realised task whose outcome relies on it, however far away.",
+            "architecture:knowledge/sources/architecture.md#A task has at most one open notice for one origin and context, whichever of several paths lead to it, so cycles and diamonds end."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-network-reconsideration-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-network-reconsideration",
+        "to": "model-project-tasks",
+        "rationale": "Carry reconsideration as far as reliance constrains task projection."
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-contextual-sufficiency",
+        "type": "Requirement",
+        "name": "Judge sufficiency in context",
+        "description": "The system SHALL allow one realisation to suffice in one context while it is reconsidered in another, and SHALL withdraw a reconsideration when no unconfirmed path from its origin remains.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "Whether a realisation suffices depends on the participant, the intent and the circumstances. The realisation itself remains a historical fact.",
+          "acceptance": "Given a reconsideration for one intent, when the task is read for another intent, then its outcome is realised. Given its origin is confirmed, then the notices that followed from it are withdrawn.",
+          "evidence": [
+            "architecture:knowledge/sources/architecture.md#The same realisation can suffice in one context while it is reconsidered in another."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-contextual-sufficiency-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-contextual-sufficiency",
+        "to": "model-project-tasks",
+        "rationale": "Judge sufficiency in context constrains task projection."
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-integration-surface",
+        "type": "Requirement",
+        "name": "Offer one public surface to other Digital Mind components",
+        "description": "The system SHALL let another component discover, establish, recommend, undertake, evidence, reconsider and navigate tasks through documented operations, without integrating that component.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "Abigail and Noah are later consumers. A recommendation made through this surface stays distinct from a person's commitment.",
+          "acceptance": "Given the public contract, when a digital participant follows it, then every named operation exists and a recommendation to a person is never reported as that person's undertaking.",
+          "evidence": [
+            "integration:knowledge/sources/integration.md#This is what Abigail, and later Noah, can rely on.",
+            "integration:knowledge/sources/integration.md#a recommendation, never the person's commitment"
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "requirement-integration-surface-specifies-model-project-tasks",
+        "type": "specifies",
+        "from": "requirement-integration-surface",
+        "to": "model-project-tasks",
+        "rationale": "Offer one public surface to other Digital Mind components constrains task projection."
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "decision-persistence-in-tirzah",
+        "type": "Decision",
+        "name": "Keep generic persistence in Tirzah",
+        "description": "Jethro keeps its ontology and its mapping, and relies on Tirzah's ledger and record log for entities, assertions, transactions, locking and recovery. Raising the experimental snapshot limit was not chosen, because every save would still rewrite one bounded document.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "This follows the stated preference for readable authoritative records with a rebuildable index. Faults found in the record log were corrected in Tirzah as generic behaviour.",
+          "evidence": [
+            "persistence:knowledge/sources/persistence.md#Entities, assertions, supersession and transactions are generic, so no Jethro meaning enters Tirzah."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "decision-persistence-in-tirzah-constrains-model-project-tasks",
+        "type": "constrains",
+        "from": "decision-persistence-in-tirzah",
+        "to": "model-project-tasks",
+        "rationale": "The projection interaction must not grow its own persistence engine or place task meaning in Tirzah."
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "system-tirzah",
+        "type": "System",
+        "name": "Tirzah",
+        "description": "The supplier of semantic persistence and retrieval. It does not define a task. Pinned in suppliers.lock.json.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "stated",
+          "evidence": [
+            "boundary:knowledge/sources/boundary.md#Tirzah supplies semantic persistence and retrieval."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "model-project-tasks-involves-system-tirzah",
+        "type": "involves",
+        "from": "model-project-tasks",
+        "to": "system-tirzah",
+        "rationale": "Tirzah holds the recorded facts from which a projection is computed."
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "system-deborah",
+        "type": "System",
+        "name": "Deborah",
+        "description": "The supplier of processes that realise tasks. A process run does not establish an outcome. Pinned in suppliers.lock.json.",
+        "status": "proposed",
+        "metadata": {
+          "basis": "stated",
+          "evidence": [
+            "boundary:knowledge/sources/boundary.md#Deborah represents processes that realise tasks."
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "id": "model-project-tasks-involves-system-deborah",
+        "type": "involves",
+        "from": "model-project-tasks",
+        "to": "system-deborah",
+        "rationale": "Deborah supplies the process a task may be realised through."
+      }
+    },
+    {
+      "op": "add_question",
+      "question": {
+        "ID": "OQ-005",
+        "Question": "Should Jethro hold the whole workspace in memory, or answer projections from Tirzah's index?",
+        "Context": "Engine reads the whole workspace on opening and after another program writes. At three thousand tasks that is measured in seconds. Single records, histories and relationships are already read from the index. Projection from the index would need a domain index that Tirzah's extension tables could hold.",
+        "Raised by": "Claude",
+        "Date raised": "2026-12-25",
+        "Status": "open",
+        "Risk Level": "Medium",
+        "Owner": "Jethro",
+        "Blocks": "requirement-derived-index",
+        "Resolution": "unresolved",
+        "Evidence": "persistence:knowledge/sources/persistence.md#It reads the whole workspace when it opens and after another program writes."
+      }
+    },
+    {
+      "op": "add_question",
+      "question": {
+        "ID": "OQ-006",
+        "Question": "Who authenticates the participant that a caller names?",
+        "Context": "Jethro records the participant it is given. Before Abigail and other programs share one workspace, something has to establish that a caller acts only as itself. That may belong to the host rather than to Jethro.",
+        "Raised by": "Claude",
+        "Date raised": "2026-12-25",
+        "Status": "open",
+        "Risk Level": "Medium",
+        "Owner": "Jethro",
+        "Blocks": "requirement-integration-surface",
+        "Resolution": "unresolved",
+        "Evidence": "integration:knowledge/sources/integration.md#Jethro records the participant it is given and does not authenticate it."
+      }
+    },
+    {
       "op": "capture_source",
       "source": {
         "alias": "architecture",
         "path": "docs/architecture.md",
-        "ref": "architecture@jethro-0.2.0"
+        "ref": "architecture@jethro-0.3.0"
       },
-      "content": "# Architecture\n\nJethro 0.2.0 is a Python library and a command-line interface. It has no runtime dependencies. Deborah, Tirzah and Keturah are optional imports. Jethro uses their public contracts at the revisions in `suppliers.lock.json`. It does not modify Abigail, and it does not integrate into Abigail's runtime.\n\nThe normative split with SCL, Abigail, Deborah, Hoglah and Tirzah is in [responsibility-boundary.md](responsibility-boundary.md).\n\n## Workspace\n\nOne workspace is schema `jethro.workspace.v2`. The collections are tasks, participants, intents, outcomes, circumstances, results, relationships, pertinences, executions, realisations, conditions, definitions, runs, recurrences, deliveries, dissonances and events.\n\nA task has an id, a statement, a basis (`stated`, `inferred` or `recommended`), an origin note, and timestamps. It has no status field, no priority and no due date. `created_at` is provenance. The id matches `[A-Za-z][A-Za-z0-9_-]{0,79}`.\n\n`Engine` records facts. It does not invent tasks, call a model, or start work because a recommendation exists. Every change that alters meaning takes a non-empty reason. Events are append-only.\n\n## Relationships\n\nIf A depends on B, A waits on B. B is the prerequisite.\n\n`enables` records that A provides something which can make B possible. It does not block unless the caller sets `blocking`. A blocking enablement makes the enabled task wait. That is the same blocking rule as the inverse `depends_on`. Jethro does not also store a second `depends_on` for that edge.\n\n`part_of` is composition and does not block. A task does not need a parent.\n\nProcess structure is not dependency. `conditional_branch` and `iterates_with` record a Deborah decision or loop without turning the branch or the body into an unconditional predecessor. Parallel children are an independent group plus a non-blocking `part_of`. When the export carries control, reading order is not copied into a task dependency.\n\nA blocking cycle is stored and reported, and it is not deleted. The path and the relationship ids stay on a dissonance record with status `unresolved`. Retiring an edge in the path marks that dissonance `retired_edge`. An inactive edge, an `iterates_with` link, a `conditional_branch`, and a non-blocking `enables` are not treated as deadlocks.\n\nThe other kinds are purpose (`serves_intent`, `contributes_to_outcome`, `arises_from`), commitment (`proposed_for`, `undertaken_by`), contribution (`contributes_as`), realisation (`realised_by`, `evidenced_by`), pertinence (`becomes_pertinent_when`, `reopens_when`), succession (`succeeds`) and recurrence (`instance_of`).\n\n## Pertinence\n\nAn assessment for one intent, participant and set of circumstances does not answer a different context.\n\nThe canonical scope is `*` when nothing is constrained. A bare participant or intent id is used when only that dimension is set. Otherwise the scope is `participant:{id}|intent:{id}|circumstances:{a+b}`. An assessment applies only when every constrained dimension matches the query. The most specific match wins. Two matches of equal specificity that disagree leave the status unresolved rather than calling the task pertinent. An unscoped view uses only `*` assessments. Circumstances on an assessment must be a subset of the query.\n\nA degree, when present, is a qualitative phrase. It is not a number. Respects, when present, use Abigail's names: intentionality, consequentiality, dissonance, substantiation and discriminating_potential. The values are phrases. Unknown names are rejected. None of these are required.\n\n## Commitment, execution and outcome\n\nPertinence, commitment, execution and outcome standing stay separate. A task can remain pertinent while it is in progress.\n\n`propose_for` does not undertake. `undertake` retires that participant's active proposal and keeps the history. `begin` requires an active `undertaken_by` for that participant and otherwise raises `authority.not_undertaken`.\n\nTwo participants can execute one task without creating a second task identity. Each open execution belongs to one participant. A second open execution is recorded as unintentional redundancy unless its purpose is intentional repetition or its contribution is verification or collaborative work. A shared commitment is two undertakings, and a recommendation to several participants is not a shared commitment.\n\n`record_process_run` stores the walk and an `evidenced_by` link with `establishes_outcome` false. It does not set realisation. `record_realisation` is the explicit statement that the outcome holds.\n\nReopening a task keeps the earlier realisation and makes the current standing subject to reconsideration. The task is actionable again. The historical evidence remains. A successor task and a recurring instance are new identities. `succeed` does not mark the earlier task superseded. `supersede` is explicit.\n\nWhen a realised prerequisite is reopened, only its direct dependents whose current standing is realised move to reconsideration. Other completed work is left in place. An unnecessary prerequisite does not release a depender. A prerequisite that is not yet realised simply makes the depender wait again.\n\nStanding labels can apply together. They are not one state machine. They include potentially pertinent, pertinent, recommended, undertaken, ready to begin, currently in progress, paused, waiting on dependency, deferred, subject to reconsideration, realised, unnecessary and superseded.\n\nThe attention view shows what needs a participant now, rather than everything related to that participant.\n\n## Conditions\n\nRetiring an event condition stops its later effect and keeps the historical record. Cancelling a condition does the same for its links. A recurring condition stays waiting and counts occurrences. A repeated event delivery does not apply the effect twice.\n\n`rebind_process` checks the new binding before it retires the old one, then saves both changes together. A failed rebind leaves the previous binding.\n\n## Deborah\n\n`deborah_adapter` calls `parse_document`, `validate_document`, `document_to_plan` and `validate_plan`, or `validate_plan` on a plan dictionary. When the export carries `control`, containment and reading order come from that export. An older export is still read from the AST, and flattened control edges are not copied as task dependencies. The definition id used for binding is a consumer SHA-256 of the source text. Rebinding to another digest is explicit.\n\n`run_definition` calls `interpret_plan` with `StubHandler`. The returned terminal is stored as evidence. It does not realise the outcome. See [deborah-limitations.md](deborah-limitations.md).\n\n## Persistence and discovery\n\n`JsonStore` is the standalone store: an append-only journal, or memory when no path is given. A save that was based on an older revision is refused. Each record is its own Tirzah source, and the standalone journal remains usable without Tirzah. See [persistence.md](persistence.md).\n\n`build_manifest` uses Keturah's manifest contract when that package imports, and the same dictionary shape otherwise. The manifest is for discovery. It is not an MCP server and it does not authorise a call.\n\n## Public surface\n\nCallers that should not import internals use `Engine`, `JethroError`, `jethro.projection.v2`, `jethro.navigation.v2`, and `jethro contract` (`jethro.public.v2`). See [navigation.md](navigation.md).\n\nAbigail's later integration boundary is this public surface. Abigail may supply an inferred task and an event. Jethro assigns no authority from that input. This version does not call Abigail.\n"
+      "content": "# Architecture\n\nJethro 0.3.0 is a Python library and a command-line interface. It has no runtime dependencies. Deborah, Tirzah and Keturah are optional imports. Jethro uses their public contracts at the revisions in `suppliers.lock.json`. It does not modify Abigail, and it does not integrate into Abigail's runtime.\n\nThe normative split with SCL, Abigail, Deborah, Hoglah and Tirzah is in [responsibility-boundary.md](responsibility-boundary.md).\n\n## Workspace\n\nOne workspace is schema `jethro.workspace.v3`. The collections are tasks, participants, intents, outcomes, circumstances, results, relationships, pertinences, executions, realisations, conditions, definitions, runs, recurrences, deliveries, dissonances, reconsiderations, archives and events.\n\nA task and its realisation are different records with different identities. The realisation holds the current standing and names its latest evidence. Its history is the events and results that refer to it, so no record contains a copy of the records before it. An event names records by identity, with their state and wording at that point.\n\nAn operation is one saved change. `Engine.batch` makes several operations one saved change. If an operation raises, or its save is refused, the workspace is put back as it was.\n\nA task has an id, a statement, a basis (`stated`, `inferred` or `recommended`), an origin note, and timestamps. It has no status field, no priority and no due date. `created_at` is provenance. The id matches `[A-Za-z][A-Za-z0-9_-]{0,79}`.\n\n`Engine` records facts. It does not invent tasks, call a model, or start work because a recommendation exists. Every change that alters meaning takes a non-empty reason. Events are append-only.\n\n## Relationships\n\nIf A depends on B, A waits on B. B is the prerequisite.\n\n`enables` records that A provides something which can make B possible. It does not block unless the caller sets `blocking`. A blocking enablement makes the enabled task wait. That is the same blocking rule as the inverse `depends_on`. Jethro does not also store a second `depends_on` for that edge.\n\n`part_of` is composition and does not block. A task does not need a parent.\n\nProcess structure is not dependency. `conditional_branch` and `iterates_with` record a Deborah decision or loop without turning the branch or the body into an unconditional predecessor. Parallel children are an independent group plus a non-blocking `part_of`. When the export carries control, reading order is not copied into a task dependency.\n\nA blocking cycle is stored and reported, and it is not deleted. The path and the relationship ids stay on a dissonance record with status `unresolved`. Retiring an edge in the path marks that dissonance `retired_edge`. An inactive edge, an `iterates_with` link, a `conditional_branch`, and a non-blocking `enables` are not treated as deadlocks.\n\nThe other kinds are purpose (`serves_intent`, `contributes_to_outcome`, `arises_from`), commitment (`proposed_for`, `undertaken_by`), contribution (`contributes_as`), realisation (`realised_by`, `evidenced_by`), pertinence (`becomes_pertinent_when`, `reopens_when`), succession (`succeeds`) and recurrence (`instance_of`).\n\n## Pertinence\n\nAn assessment for one intent, participant and set of circumstances does not answer a different context.\n\nThe canonical scope is `*` when nothing is constrained. A bare participant or intent id is used when only that dimension is set. Otherwise the scope is `participant:{id}|intent:{id}|circumstances:{a+b}`. An assessment applies only when every constrained dimension matches the query. The most specific match wins. Two matches of equal specificity that disagree leave the status unresolved rather than calling the task pertinent. An unscoped view uses only `*` assessments. Circumstances on an assessment must be a subset of the query.\n\nA degree, when present, is a qualitative phrase. It is not a number. Respects, when present, use Abigail's names: intentionality, consequentiality, dissonance, substantiation and discriminating_potential. The values are phrases. Unknown names are rejected. None of these are required.\n\n## Commitment, execution and outcome\n\nPertinence, commitment, execution and outcome standing stay separate. A task can remain pertinent while it is in progress.\n\n`propose_for` does not undertake. `undertake` retires that participant's active proposal and keeps the history. `begin` requires an active `undertaken_by` for that participant and otherwise raises `authority.not_undertaken`.\n\nTwo participants can execute one task without creating a second task identity. Each open execution belongs to one participant. A second open execution is recorded as unintentional redundancy unless its purpose is intentional repetition or its contribution is verification or collaborative work. A shared commitment is two undertakings, and a recommendation to several participants is not a shared commitment.\n\n`record_process_run` stores the walk and an `evidenced_by` link with `establishes_outcome` false. It does not set realisation. `record_realisation` is the explicit statement that the outcome holds.\n\nReopening a task keeps the earlier realisation and makes the current standing subject to reconsideration. The task is actionable again. The historical evidence remains. A successor task and a recurring instance are new identities. `succeed` does not mark the earlier task superseded. `supersede` is explicit.\n\nAn unnecessary prerequisite does not release a depender. A prerequisite that is not yet realised simply makes the depender wait again.\n\n## Reconsideration\n\nChanged evidence makes it pertinent to ask whether a realisation still suffices. It does not show that the realisation is invalid.\n\n`reconsider` raises that question for a task and for every realised task whose outcome relies on it, however far away. `reopen` does the same and also makes the task pertinent again. Only the reopened task's recorded standing changes, and only when no context is given. Every other task gets a notice, and its standing is computed from the notices that apply.\n\nA reconsideration belongs to a participant, an intent, circumstances, or none of these. The same realisation can suffice in one context while it is reconsidered in another.\n\nReliance follows active blocking relationships, from prerequisite to dependent. A non-blocking `enables` does not carry it. A blocking relationship whose detail has `reliance: order_only` makes the dependent wait and does not carry reconsideration, because the dependent's outcome does not use the prerequisite's. A dependent that was never realised has nothing to reconsider, and a realised task beyond it is still reached.\n\nA notice names its reason, evidence, context, origin and the way it was reached. A task has at most one open notice for one origin and context, whichever of several paths lead to it, so cycles and diamonds end. The same reason delivered again adds nothing. A different reason asks again.\n\nA notice closes in one of three ways:\n\n- `answered` — the task was realised again. Tasks that rely on it keep their notices, because the result they relied on has been replaced.\n- `confirmed` — `confirm` records that the existing realisation still suffices.\n- `withdrawn` — every path from the origin now passes through a confirmed task, or the task was superseded.\n\nReconsideration does not create a task. `succeed` does, when the work is different work.\n\nStanding labels can apply together. They are not one state machine. They include potentially pertinent, pertinent, recommended, undertaken, ready to begin, currently in progress, paused, waiting on dependency, deferred, subject to reconsideration, realised, unnecessary and superseded.\n\nThe attention view shows what needs a participant now, rather than everything related to that participant.\n\n## Conditions\n\nRetiring an event condition stops its later effect and keeps the historical record. Cancelling a condition does the same for its links. A recurring condition stays waiting and counts occurrences. A repeated event delivery does not apply the effect twice.\n\n`rebind_process` checks the new binding before it retires the old one, then saves both changes together. A failed rebind leaves the previous binding.\n\n## Deborah\n\n`deborah_adapter` calls `parse_document`, `validate_document`, `document_to_plan` and `validate_plan`, or `validate_plan` on a plan dictionary. When the export carries `control`, containment and reading order come from that export. An older export is still read from the AST, and flattened control edges are not copied as task dependencies. The definition id used for binding is a consumer SHA-256 of the source text. Rebinding to another digest is explicit.\n\n`run_definition` calls `interpret_plan` with `StubHandler`. The returned terminal is stored as evidence. It does not realise the outcome. See [deborah-limitations.md](deborah-limitations.md).\n\n## Persistence and discovery\n\n`JsonStore` is the standalone store: an append-only journal, or memory when no path is given. A save that was based on an older revision is refused. `TirzahStore` keeps the workspace in a Tirzah record log. The authoritative Tirzah record is an append-only JSONL log, and the SQLite file is a derived index. The standalone journal remains usable without Tirzah. See [persistence.md](persistence.md).\n\n`build_manifest` uses Keturah's manifest contract when that package imports, and the same dictionary shape otherwise. The manifest is for discovery. It is not an MCP server and it does not authorise a call.\n\n## Public surface\n\nCallers that should not import internals use `Engine`, `JethroError`, `jethro.projection.v2`, `jethro.navigation.v2`, `jethro.explanation.v1`, and `jethro contract` (`jethro.public.v2`). See [navigation.md](navigation.md).\n\nAbigail's later integration boundary is this public surface, described in [integration.md](integration.md). Abigail may supply an inferred task and an event. Jethro assigns no authority from that input. This version does not call Abigail.\n"
+    },
+    {
+      "op": "capture_source",
+      "source": {
+        "alias": "persistence",
+        "path": "docs/persistence.md",
+        "ref": "persistence@jethro-0.3.0"
+      },
+      "content": "# Persistence\n\nJethro has two stores. They hold the same workspace and behave the same through `Engine`.\n\n| | `JsonStore` | `TirzahStore` |\n|---|---|---|\n| Needs | nothing | the Tirzah revision in `suppliers.lock.json` |\n| Authoritative file | one append-only journal | Tirzah's append-only `records.jsonl` |\n| Index | none; the journal is read into memory | derived `index.sqlite`, rebuilt from the log |\n| Earlier states | events only | any earlier workspace revision |\n| Read one record without the workspace | no | yes |\n\nUse `JsonStore` for one person or a small tool. Use `TirzahStore` where several programs share tasks, where earlier states matter, or where other Digital Mind components should follow the relationships.\n\n## Why Tirzah's record log\n\nThree choices were open.\n\n- **Tirzah's experimental snapshot store**, which 0.2 used. It rewrites one JSON document and limits each source to 64 KiB. Pull request 95 raises the document limit from 1 to 32 MiB. A larger limit is still a limit, and every save still rewrites the document. Jethro no longer needs that pull request. It stays open for any other consumer.\n- **A database inside Jethro.** This would repeat what Tirzah supplies.\n- **Tirzah's ledger and record log**, from pull request 94. Readable records are authoritative, and SQLite is only an index. Entities, assertions, supersession and transactions are generic, so no Jethro meaning enters Tirzah.\n\nThe third was chosen. Testing found faults in the record log, and they are corrected in Tirzah pull request 97 as generic behaviour:\n\n- A process that already had the log open could miss a commit whose writer had stopped, or keep using an index that another process had replaced. Its next write then went missing from the index.\n- After a half-written line, the next write made the log unreadable.\n- A write that failed part way was reported as a success.\n- Following a relationship backwards read the whole instance.\n- There was no way to read several things from one state, to check the index against the log, or to rebuild it on request.\n\nTirzah's document memory and its experimental JSON and MongoDB modes are unchanged.\n\n## How a workspace is held in Tirzah\n\nThe mapping is in `jethro/tirzah_store.py`. Tirzah does not know it.\n\n- Every record is an entity named `{collection}:{record id}`. A task and its realisation cannot share an identity. In 0.2 they did, and one replaced the other.\n- Events, results, runs and archives never change, so the entity holds the record. Tirzah refuses a different body for the same entity. Jethro refuses to remove one, or to edit the event history.\n- Every other record's state is a `record_state` assertion. A change supersedes it, and the earlier state stays.\n- A relationship is also an assertion between the two entities, named by its kind. `proposed_for` is recorded as `proposed`, and other relationships as `accepted`. Retiring a relationship retracts the assertion and keeps the record.\n- References such as `realisation_of`, `executed_by` and `concerns` are assertions too, so one task's history can be read without loading the workspace.\n\n## Transactions\n\nOne operation, or one `Engine.batch`, is one Tirzah transaction and one line in the log. The records, their relationships and the workspace revision are published together or not at all.\n\n- **Conflict.** The revision is checked inside the transaction. A save based on an older revision raises `store.conflict` and changes nothing. Read again and repeat the operation.\n- **Failure before the line is complete.** The log is cut back, the index is rolled back, the workspace in memory is put back, and the error is raised.\n- **Failure after the line is complete.** The change is published. The index is rebuilt from the log, and the call succeeds.\n- **A process that stops.** The next reader or writer cuts off an unfinished line, or takes up a finished one, before it does anything else.\n- **Reading.** A reader holds a shared lock, so it sees one published state.\n\n`jethro verify` replays the log and compares it with the index. Deleting `index.sqlite` loses nothing. To move or back up a workspace, copy `records.jsonl`.\n\n`JsonStore` gives the same guarantees to operations, batches and conflicts. Its journal is schema `jethro.journal.v2`.\n\n## Bounded reads\n\n`TirzahStore` reads these from the index: `record`, `revisions`, `related`, `task_history` and `load_at`. The first four do not load the workspace. `revisions`, `related` and `task_history` take `limit` and `offset`.\n\n`Engine` works on a workspace in memory. It reads the whole workspace when it opens and after another program writes. The [report](report-0.3.md) has the measured cost.\n\n## Moving from 0.1 or 0.2\n\nA JSON workspace needs no command. Jethro reads it, and the first save writes a complete new journal and keeps the old file beside it with `.bak` added. Jethro 0.2 refuses a 0.3 journal.\n\nTo move any workspace into a record log, or back out of one:\n\n```bash\njethro migrate old-workspace.json new-log --tirzah\njethro migrate new-log exported.json\n```\n\nThe source is not changed. The destination must be empty, and it is read back and compared before the command reports success. An event records where the workspace came from.\n\nThe same command reads a 0.2 Tirzah snapshot. In 0.2 the first realisation recorded through Tirzah replaced the task's own record, and the workspace could then not be loaded. The replaced record is still in the snapshot as an earlier revision. The import takes it from there and lists it under `recovered`. A snapshot over 1 MiB can only be opened by the Tirzah revision of pull request 95, so put that revision on the path for this one step and import to JSON. A 0.1 snapshot, which held the workspace as one source, is refused.\n\nWhat changes in the workspace:\n\n- Realisations and executions no longer contain their history. The original record is kept, unchanged, in `archives`, and `Engine.realisation` returns the whole history and evidence.\n- Code that read `store.load()[\"realisations\"][task][\"evidence_ids\"]` or `[\"history\"]` should use `Engine.realisation(task)`.\n- When a task is reopened, its dependents' recorded standing no longer changes. Use `Engine.realisation(task)[\"status\"]`, a card or a projection, which compute the standing for a context.\n- Events written before the move are not altered.\n\nJethro 0.2 refused files written by 0.1. Jethro 0.3 reads them.\n\n**If you gave Jethro 0.2 a workspace as one line of JSON**, for example an exported `store.load()`, check that file. The first 0.2 save kept only the records that changed in that save, and without a final newline the file was read as empty. Files that Jethro itself wrote are not affected. Jethro 0.3 corrects both faults. It cannot recover what 0.2 already dropped.\n\nNothing in either store runs on a timer.\n"
+    },
+    {
+      "op": "capture_source",
+      "source": {
+        "alias": "integration",
+        "path": "docs/integration.md",
+        "ref": "integration@jethro-0.3.0"
+      },
+      "content": "# Integration contract\n\nThis is what Abigail, and later Noah, can rely on. Neither is integrated in this version. Jethro does not import them, call a model or run on its own.\n\n`jethro contract` prints the machine-readable form, `jethro.public.v2`. Within that version, fields may be added and are not removed or given another meaning.\n\n## Abigail\n\nAbigail decides what is pertinent and why. Jethro records what Abigail says, and relates it to what others have said.\n\n| Abigail needs to | `Engine` | What it records |\n|---|---|---|\n| discover relevant tasks | `project(view, participant, intent, circumstances)` | nothing |\n| establish a task from emerging information | `add_task(basis=\"inferred\")`, `relate`, `set_pertinence`, together in `batch` | a task that nobody has undertaken |\n| recommend a task to a person | `propose_for` | a recommendation, never the person's commitment |\n| undertake a task | `undertake`, `begin`, `pause`, `resume`, `release` | Abigail's own commitment and execution |\n| record evidence and execution | `record_process_run`, `record_realisation` | a run is evidence; only `record_realisation` says the outcome holds |\n| reconsider after changed knowledge | `reconsider`, `reopen`, `confirm` | a contextual question, and its answer |\n| react to an event once | `add_condition`, `apply_event(delivery_id=...)` | one effect, however often it is delivered |\n| navigate | `navigate`, `explain`, `traverse`, `history` | nothing |\n\n```python\nwith engine.batch():\n    engine.add_task(\"Check the data.\", task_id=\"task-check\", basis=\"inferred\", origin=\"A reviewer's question.\")\n    engine.relate(\"serves_intent\", \"task-check\", \"intent-publish\", reason=\"Publishing needs sound data.\")\n    engine.set_pertinence(\"task-check\", intent=\"intent-publish\", status=\"pertinent\", because=\"The reply is due.\")\n    engine.propose_for(\"task-check\", \"participant-ada\", because=\"Ada knows the data.\")\n```\n\nWhat the caller must do:\n\n- **Act only as itself.** Jethro records the participant it is given and does not authenticate it. Abigail calls `undertake` for a person only when that person has said so.\n- **Give a reason** for every change. Jethro refuses an empty one.\n- **Name the context.** An assessment or a reconsideration without a participant, intent or circumstances applies everywhere.\n- **Handle `store.conflict`** by repeating the operation. Do not save an old copy.\n- **Cite, do not copy.** `evidence` on an assessment or a reconsideration takes identifiers of Abigail's or Ed's records.\n\nErrors are `JethroError` with a stable `code`. A malformed identifier raises `ValueError`.\n\nOne `Engine` belongs to one thread. Several programs may each open a `TirzahStore` on the same directory.\n\n## Noah\n\nNoah can show Jethro without knowing how it stores anything. Three read-only documents are enough:\n\n- `project` — a list for one person, intent or situation, with the reason each task is in it\n- `navigate` — a card with typed identifiers for the task's intents, outcomes, participants, processes, evidence and related tasks, which are the links to follow\n- `explain` — the answers a person asks for\n\nA view should keep a recommendation visibly different from a commitment, show a reconsidered outcome as a question rather than a failure, and show the reason beside the state.\n\nProcess identifiers are Deborah's: `definition_id`, `plan_id`, `steps`. Intent identifiers may be the same as an SCL Intent's. Jethro does not check that the SCL model has one.\n\n## Tirzah\n\nWith `TirzahStore`, another component can follow Jethro's relationships in Tirzah. Entity names are `{collection}:{id}` in the instance `jethro`. The predicates are the relationship kinds and the references listed in `jethro/tirzah_store.py`. Treat them as read-only: only Jethro knows which records belong together.\n"
     }
   ],
   "base_revision": "11e1714b6dfc577fa207ebf08deb9cd9e231112961e2bf5b2a95f4d7dd2f94af",

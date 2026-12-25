@@ -198,4 +198,4 @@ def _ids(projection: dict, needle: str | None = None) -> list[str] | bool:
 
 
 def _realised(engine: Engine, task_id: str) -> bool:
-    return bool(engine.store.load()["realisations"].get(task_id, {}).get("status") == "realised")
+    return bool(engine.realisation(task_id)["status"] == "realised")
