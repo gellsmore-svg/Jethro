@@ -1482,10 +1482,12 @@ class Engine:
         rows = standings(workspace, task_id)
         if scope != "*" and rows and rows[0]["status"] == "superseded":
             raise JethroError("outcome.superseded", f"{task_id} has been superseded")
-        for rel in workspace["relationships"].values():
+        # A result has one such relationship, and it is nearly always among the last recorded.
+        for rel in reversed(workspace["relationships"].values()):
             if rel["kind"] == "evidenced_by" and rel["target"] == result_id and rel["source"] == task_id:
                 if not rel["detail"].get("establishes_outcome"):
                     rel["detail"]["establishes_outcome"] = True
+                break
         row = self._set_outcome(
             workspace, task_id, "realised", because, scope=scope, context=context, evidence_id=result_id,
             confirmed=confirmed, everywhere=everywhere,

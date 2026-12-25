@@ -9,11 +9,10 @@ from typing import Any
 
 from jethro.errors import JethroError
 from jethro.projection import (
+    _dependencies,
     _Index,
     applies,
     aspects,
-    blocking_cycles,
-    blocking_dependencies,
     by_intent,
     cooperating,
     explain,
@@ -179,7 +178,8 @@ def card(
         for condition in workspace["conditions"].values()
         if condition["task_id"] == task_id
     ]
-    dissonance = [cycle for cycle in blocking_cycles(workspace) if task_id in cycle["path"]]
+    index = _Index(workspace)
+    dissonance = [cycle for cycle in index.cycles if task_id in cycle["path"]]
     dissonance += [
         {
             "id": row["id"],
@@ -191,9 +191,8 @@ def card(
         if task_id in (row.get("path") or [])
     ]
     outcomes = outcome_history(workspace, task_id)
-    standing = standing_of(workspace, task_id, **context)
+    standing = standing_of(workspace, task_id, **context, index=index)
     latest = -history_limit if history_limit else 0
-    index = _Index(workspace)
     seen = (participant, intent, circumstances)
     report = explain(workspace, task_id, *seen, index=index)
     return {
@@ -211,7 +210,7 @@ def card(
         "related_tasks": related,
         "realising_process": processes[0] if processes else None,
         "realising_processes": processes,
-        "dependencies": blocking_dependencies(workspace, task_id, **context),
+        "dependencies": _dependencies(workspace, task_id, index, **context),
         "enabling": enabling,
         "pertinence": pertinence,
         "standing": standing,

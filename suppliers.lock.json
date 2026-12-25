@@ -8,8 +8,8 @@
     },
     "tirzah": {
       "repository": "https://github.com/gellsmore-svg/tirzah.git",
-      "revision": "6d83a4d40abcbaaaef2da0965ef357b67575f947",
-      "note": "Branch feat/reach-and-changes, one commit on main. Main already holds pull requests 94 and 97. Pull request 95 is not used."
+      "revision": "62f98dd17608bfa624c7281d8c50f34898357b87",
+      "note": "Branch feat/reach-and-changes, two commits on main. Main already holds pull requests 94 and 97. Pull request 95 is not used."
     },
     "keturah": {
       "repository": "https://github.com/gellsmore-svg/Keturah.git",
