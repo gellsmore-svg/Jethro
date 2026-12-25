@@ -145,7 +145,19 @@ def test_the_same_identifier_in_two_minds_is_two_things(held):
 
 def test_what_0_4_kept_without_a_mind_is_completed_by_someone_who_knows(held):
     held.rest_on("task-b", "abigail:memory:u-1@1", because="Written the old way.")
+    early = dict(reference="abigail:memory:u-1@1b", because="Corrected.", follows="1", delivery_id="d-early")
+    assert held.reference_changed(**early)["what"] == "asked"
+    held.confirm("task-b", because="Holds.")
     held.state_instance("abigail", "mind-1", because="This workspace serves one mind.")
+    assert held.reference_changed(**early)["what"] == "repeated"  # delivered under the incomplete name
+    # What was reported under one name is now asked of the task that used the other.
+    assert _now(held) == ("1b", True, [])
+    assert held.realisation("task-a")["status"] == AGAIN
+    assert [row["because"] for row in held.explain("task-a")["being_reconsidered"]] == ["Corrected."]
+    held.confirm("task-a", because="Holds.")
+    # B uses A, so it was asked too. It also rests on the thing itself, so A's answer is not enough for it.
+    assert held.realisation("task-b")["status"] == AGAIN
+    held.confirm("task-b", because="Holds.")
     # The old record and the full one name one thing, and a change reaches both tasks.
     assert {row["task"] for row in held.look_up(BELIEF)["tasks"]} == {"jethro/task/task-a", "jethro/task/task-b"}
     found = held.reference_changed("abigail:memory:u-1@2", because="Corrected.")

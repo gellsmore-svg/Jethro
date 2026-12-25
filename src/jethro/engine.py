@@ -48,7 +48,7 @@ from jethro.projection import (
     unsettled,
 )
 from jethro.propagation import Propagation
-from jethro.refs import evidence_key
+from jethro.refs import evidence_key, ref_of
 from jethro.store import JsonStore
 
 Clock = Callable[[], str]
@@ -770,7 +770,11 @@ class Engine(TaskIdentity, Propagation):
         earlier = workspace["deliveries"].get(delivery_id)
         held = {} if earlier is None else earlier.get("request") or {}
         # 0.4 kept fewer particulars of a request. What it did keep has to match.
-        if any(request.get(key) != value for key, value in held.items()):
+        if any(
+            _origin_named(workspace, request.get(key)) != _origin_named(workspace, value) if key == "origin"
+            else request.get(key) != value
+            for key, value in held.items()
+        ):
             raise JethroError("delivery.conflict", f"{delivery_id} was already delivered with other content")
         return earlier
 
@@ -1966,6 +1970,12 @@ def _aspects(aspects: list[str] | None) -> list[str]:
     if isinstance(aspects, str) or not all(isinstance(item, str) and item.strip() for item in aspects or []):
         raise JethroError("relation.aspects", "aspects is a list of names")
     return sorted(set(aspects or []))
+
+
+def _origin_named(workspace, origin: dict | None) -> dict | None:
+    """Two records of one thing, found to be one by ``state_instance``, are the same origin."""
+    held = workspace["references"].get((origin or {}).get("reference_id"))
+    return origin if held is None else {"entity": str(ref_of(held))}
 
 
 def _cited(evidence: list[str] | None) -> list[str]:

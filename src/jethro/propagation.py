@@ -62,8 +62,27 @@ class Propagation:
                 twin = self._held_reference(workspace, ref_of(row).within(instance))
                 row["instance"] = instance
                 if twin is not None:
+                    self._tell_what_the_other_knew(workspace, row, twin)
+                    self._tell_what_the_other_knew(workspace, twin, row)
                     self._move_links(workspace, row, twin, because)
         return record
+
+    def _tell_what_the_other_knew(self, workspace, one, other) -> None:
+        """A change reported under one name also concerns the tasks that rest on the other."""
+        known = RevisionOrder(other, workspace["known_revisions"].values())
+        for row in RevisionOrder(one, workspace["known_revisions"].values()).rows:
+            seen = row["revision"] is not None and known.reported(row["revision"])
+            self._know_revision(
+                workspace, other, row["revision"], basis=row["basis"], because=row["because"], order=row["order"],
+                evidence=row["evidence"], delivery_id=row["delivery_id"],
+            )
+            for ground in [] if seen or row["basis"] == "relied_on" else list(workspace["grounds"].values()):
+                if ground["origin_reference_id"] == one["id"] and ground["revision"] == row["revision"] \
+                        and not ground.get("restates"):
+                    self._reconsider_in(
+                        workspace, {"reference_id": other["id"]}, ground["because"], ground["scope"], ground["context"],
+                        ground["evidence"], reopened=False, revision=ground["revision"], aspects=ground["aspects"],
+                    )
 
     def _move_links(self, workspace, row, twin, because) -> None:
         """Two records turn out to name one thing. New changes reach every task through one of them."""
