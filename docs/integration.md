@@ -83,6 +83,13 @@ Jethro saves what the changes did together with the new position. After a stop a
 | `abigail:memory:u-1@2` | `abigail:mind-3f9a21c4/memory/u-1@2`; the old form is read, without an instance |
 | `held["realisations"][task]` from the store | `realisation(task, intent=...)`, `navigate`, or `look_up` |
 
+Jethro 0.5 was put in place of 0.4 in a copy of Abigail's M3.8 branch (`cedc113`), to find what the change asks for:
+
+- Jethro imports Keturah, so the pinned Keturah has to be importable before Jethro is.
+- A stored reference has `authority` and `instance` where 0.4 had `owner`. Three lines in `tasks.py` read it. `navigate` and `look_up` give the whole reference as `ref`, without reading stored records.
+- M3.8 writes a mind inside the identifier, `abigail:memory:mind-3f9a21c4/u-1@2`. Jethro reads it as `abigail:mind-3f9a21c4/memory/u-1@2` and returns that form.
+- A stored ground can be a restatement, with `restates` set and no `position`. `navigate(task)["reconsiderations"]` gives the grounds that are still open.
+
 Answers to the points Abigail's own notes leave to settle:
 
 - **Circles.** Jethro stores a circle of waiting tasks and reports it. Abigail can go on refusing one among its questions.

@@ -38,6 +38,23 @@ def test_a_reference_survives_text_and_json(ref):
     assert reference_id(ref) == reference_id(ref.at("other"))
 
 
+@pytest.mark.parametrize("earlier, shared", [
+    ("abigail:memory:mind-3f9a21c4/u-1@2", "abigail:mind-3f9a21c4/memory/u-1@2"),
+    ("mahalath:meaning:mind-3f9a21c4/abide@1", "mahalath:mind-3f9a21c4/meaning/abide@1"),
+    ("scl:requirement:jethro::requirement-x", "scl:jethro/requirement/requirement-x"),
+    ("abigail:memory:u-1@2", "abigail/memory/u-1@2"),
+    ("ed:passage:mind-3f/x", "ed/passage/mind-3f/x"),
+])
+def test_an_earlier_reference_names_the_same_thing_as_the_shared_one(engine, earlier, shared):
+    assert str(read_ref(earlier)) == str(read_ref(shared))
+    engine.add_task("A.", task_id="task-a")
+    engine.rest_on("task-a", earlier, because="It relies on it.")
+    assert engine.look_up(shared)["held"]
+    before = engine.store.load()
+    engine.rest_on("task-a", shared, because="The same, written anew.")
+    assert engine.store.load() == before
+
+
 @pytest.mark.parametrize("bad", ["", "abigail:belief", "Abigail:belief:x", "a:b: ", {"owner": "a"}, 7, "a:b:x@",
                                  "abigail/belief", "Abigail/belief/x", "a/b/x@", {"authority": "a"},
                                  {"owner": "a", "kind": "b", "identifier": "x", "extra": 1}])
