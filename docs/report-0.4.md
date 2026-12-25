@@ -28,7 +28,6 @@ Generated workspaces, single runs on one machine. `benchmarks/results-0.4.0.json
 - Each reconsideration scans earlier grounds: about 0.6 ms more CPU for each 100 cycles, with Tirzah.
 - Jethro records how a caller was established. It does not authenticate one.
 - Evidence that 0.3 dropped cannot be recovered. See [persistence.md](persistence.md).
-- The product IOMR proposal still describes 0.3. It has not been updated for 0.4.
 
 ## Questions for Graham
 

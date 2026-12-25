@@ -70,7 +70,7 @@ The library entry is `jethro.Engine`. Errors are `jethro.JethroError` with a sta
 - `suppliers.lock.json` — the Deborah, Tirzah and Keturah revisions the integration tests import
 - `docs/navigation.md` — cards and projections for a future navigator
 - `examples/shape-specification.cairn.md` — the process the demonstration binds
-- `knowledge/` and `.scl/` — the product IOMR. The working model is proposal `proposal-e5c02ff6d7ed1908160a2de5`, which validates. It describes 0.3 and is not yet updated for 0.4. Approval is optional and is not waited for.
+- `knowledge/` and `.scl/` — the product IOMR. The working model is proposal `proposal-e5c02ff6d7ed1908160a2de5`, which validates. It records what this version does and what is still open. Approval is optional and is not waited for.
 
 ## Tests
 
