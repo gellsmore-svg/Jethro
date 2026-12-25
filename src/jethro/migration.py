@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from jethro.errors import JethroError
-from jethro.model import empty_workspace, migrate_workspace, new_id
+from jethro.model import contextual_id, empty_workspace, migrate_workspace, new_id
 from jethro.store import COLLECTIONS, JsonStore, TrackedStore
 
 _ADMIN = "jethro-host"
@@ -65,8 +65,24 @@ def import_workspace(source: str | Path, destination: TrackedStore, *, clock=Non
         "source_revision": revision,
         "revision": found["revision"],
         "recovered": recovered,
+        "settled_elsewhere": settled_elsewhere(found),
         "counts": {name: len(found[name]) for name in (*COLLECTIONS, "events") if found[name]},
     }
+
+
+def settled_elsewhere(workspace: dict[str, Any]) -> list[dict[str, str]]:
+    """Questions asked for one intent or participant that a result for no particular one closed.
+
+    Before 0.4 any new realisation did this. It may have been right, so the
+    notices stay closed. ``Engine.reconsider`` asks again where it was not.
+    """
+    return [
+        {"task_id": note["task_id"], "scope": note["scope"], "notice_id": note["id"], "status": note["status"]}
+        for note in sorted(workspace["reconsiderations"].values(), key=lambda row: row["id"])
+        if note["scope"] != "*" and note["status"] in {"answered", "confirmed"}
+        and contextual_id(note["task_id"], note["scope"]) not in workspace["realisations"]
+        and not (workspace["realisations"].get(note["task_id"]) or {}).get("holds_everywhere_because")
+    ]
 
 
 def _is_snapshot(path: Path) -> bool:

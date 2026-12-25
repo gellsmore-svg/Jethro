@@ -173,7 +173,7 @@ def test_only_reliance_carries_it(engine):
     engine.reconsider("task-a", because="New evidence.", evidence=["finding-12"])
     # The open task was never concluded. The realised task beyond it still relies on A.
     assert set(_open(engine)) == {"task-a", "task-downstream"}
-    assert _open(engine)["task-a"]["evidence"] == ["finding-12"]
+    assert engine.navigate("task-a")["reconsiderations"][0]["evidence"] == ["finding-12"]
     assert engine.realisation("task-a")["recorded_status"] == REALISED
     assert "dependency_reconsidered" in [event["kind"] for event in engine.history("task-open")]
     with pytest.raises(JethroError) as raised:

@@ -81,3 +81,61 @@ def test_a_0_2_snapshot_recovers_the_task_its_realisation_replaced(tmp_path):
     assert engine.get_task("task-a")["statement"] == "A."
     assert engine.realisation("task-a")["status"] == "realised"
     assert "recovered" in engine.store.load()["events"][-1]["reason"]
+
+
+@pytest.mark.parametrize("kind", ["json", "tirzah"])
+def test_a_real_0_3_workspace_opens_in_place_and_keeps_everything(tmp_path, kind):
+    """The fixtures were written by Jethro 0.3.0, both from the same operations."""
+    import re
+    from pathlib import Path
+
+    from jethro.engine import Engine
+    from jethro.migration import open_store, settled_elsewhere
+
+    fixtures = Path(__file__).parent / "fixtures"
+    if kind == "json":
+        path = tmp_path / "w.json"
+        path.write_bytes((fixtures / "workspace-0.3.json").read_bytes())
+        path.with_name("w.json.bak").write_text("from an earlier version")
+    else:
+        pytest.importorskip("tirzah.record_log")
+        path = tmp_path / "log"
+        path.mkdir()
+        (path / "records.jsonl").write_bytes((fixtures / "log-0.3.records.jsonl").read_bytes())
+    engine = Engine(open_store(path))
+    before = engine.store.load()
+    assert before["schema"] == "jethro.workspace.v4"
+    written = set(re.findall(r"event-[0-9a-f]{16}", next(fixtures.glob(f"{'workspace' if kind == 'json' else 'log'}-0.3*")).read_text()))
+    assert {event["id"] for event in before["events"]} == written and len(written) == 34
+    assert before["revision"] == open_store(path).load()["revision"]
+    ship, keep = {"intent": "intent-ship"}, {"intent": "intent-archive"}
+    # 0.3 closed the shipping question with a result for the archive. That is kept as it was, and pointed out.
+    assert engine.realisation("task-a", **ship)["status"] == "realised"
+    assert {(row["task_id"], row["scope"]) for row in settled_elsewhere(before)} == {
+        ("task-a", "intent-ship"), ("task-a", "intent-archive"),
+    }
+    note = next(row for row in engine.navigate("task-c", **ship)["reconsiderations"] if row["scope"] == "intent-ship")
+    assert (note["because"], note["evidence"], note["path"]) == ("Doubt.", ["finding-1"], ["task-a", "task-b", "task-c"])
+    # The evidence 0.3 dropped can be given again.
+    again = engine.reconsider("task-a", because="Doubt.", evidence=["finding-2"], **ship)
+    assert {row["task_id"]: row["evidence"] for row in again} == {
+        "task-a": ["finding-2"], "task-b": ["finding-1", "finding-2"], "task-c": ["finding-1", "finding-2"],
+    }
+    assert engine.realisation("task-a", **keep)["status"] == "realised"
+    engine.confirm("task-b", because="It holds.")
+    fresh = Engine(open_store(path))
+    after = fresh.store.load()
+    assert after == engine.store.load()
+    assert after["events"][:34] == before["events"]
+    for name in ("tasks", "participants", "intents", "results", "executions", "relationships"):
+        for key, record in before[name].items():
+            assert after[name][key] == record or name == "relationships"
+    if kind == "json":
+        assert path.with_name("w.json.bak").read_text() == "from an earlier version"
+        assert path.with_name("w.json.bak2").read_bytes() == (fixtures / "workspace-0.3.json").read_bytes()
+    else:
+        assert fresh.store.verify()["matches"]
+        # Relationships recorded before 0.4 can be followed by the one predicate too.
+        assert [item["task_id"] for item in fresh.store.affected("tasks", "task-a")["items"]] == ["task-b", "task-c"]
+        assert fresh.store.affected("tasks", "task-a")["items"][1]["reached_from"] == ["task-b"]
+        assert fresh.store.load_at(before["revision"]) == before

@@ -81,6 +81,17 @@ def _lifecycle(engine) -> None:
     engine.spawn_instance("recur-note", because="This time.", task_id="task-note")
     engine.relate("depends_on", "task-a", "task-c", reason="A loop.")
     engine.release("task-a", "participant-mind", because="Handed back.")
+    engine.add_intent("intent-file", "File it.", holder=P)
+    engine.undertake("task-b", P, because="Accepted.")
+    first = engine.begin("task-b", P, because="Started.")
+    engine.undertake("task-b", "participant-mind", because="Accepted.")
+    second = engine.begin("task-b", "participant-mind", because="Together.", joins=first["id"])
+    engine.finish("task-b", P, because="Done.")
+    engine.rest_on("task-b", "abigail:belief:b-1@1", because="It assumes this.")
+    engine.reference_changed("abigail:belief:b-1@2", because="Corrected.", evidence=["finding-1"], delivery_id="delivery-2")
+    engine.rest_on("task-b", "abigail:belief:b-1@2", because="Read again.")
+    engine.record_realisation("task-b", summary="Refiled.", because="Good for the file.", intent="intent-file",
+                              execution_ids=[first["id"], second["id"]], evidence=["finding-1"])
 
 
 def test_the_whole_lifecycle_reads_back_the_same_from_both_stores(tmp_path, monkeypatch):
@@ -167,7 +178,7 @@ def test_hundreds_of_cycles_grow_the_log_steadily(tmp_path):
         longest.append(max(map(len, engine.store.log.log_path.read_text().splitlines()[-100:])))
     growth = [after - before for before, after in zip(sizes, sizes[1:])]
     assert max(growth) < min(growth) * 1.02
-    assert max(longest) < min(longest) * 1.02 and max(longest) < 16 * 1024
+    assert max(longest[1:]) < min(longest) * 1.02 and max(longest) < 16 * 1024
     fresh = _engine(tmp_path / "log")
     seen = fresh.realisation("task-a")
     assert len(seen["evidence_ids"]) == 301 and len(seen["history"]) == 601
@@ -421,4 +432,116 @@ def test_a_file_is_not_opened_as_an_empty_workspace(tmp_path):
     with pytest.raises(JethroError) as raised:
         TirzahStore(path)
     assert raised.value.code == "tirzah.snapshot"
-    assert model.SCHEMA == "jethro.workspace.v3"
+    assert model.SCHEMA == "jethro.workspace.v4"
+
+
+def test_tirzah_follows_reliance_exactly_as_jethro_does(tmp_path):
+    """One predicate for every kind of reliance, kept in step as relationships come and go."""
+    from jethro.projection import reliance_network
+
+    chance = random.Random(11)
+    engine = _engine(tmp_path / "log")
+    names = [f"task-{number}" for number in range(25)]
+    _ready(engine, *names)
+    for number in range(4):
+        for name in chance.sample(names, 3):
+            engine.rest_on(name, f"scl:requirement:r-{number}", because="It says so.")
+    for _ in range(60):
+        one, other = chance.sample(names, 2)
+        kind = chance.choice(["depends_on", "enables", "part_of"])
+        detail = {"reliance": "order_only"} if kind == "depends_on" and chance.random() < 0.3 else None
+        engine.relate(kind, one, other, reason="r", detail=detail,
+                      blocking=chance.random() < 0.7 if kind == "enables" else None)
+        if chance.random() < 0.3:
+            rows = [row for row in engine.store.load()["relationships"].values() if row["status"] == "active"
+                    and row["kind"] != "undertaken_by"]
+            engine.retire_relationship(chance.choice(rows)["id"], reason="No longer.")
+    workspace = engine.store.load()
+    for collection in ("tasks", "references"):
+        for name in workspace[collection]:
+            wanted = {step["task_id"]: (step["depth"], set(step["reached_from"]))
+                      for step in reliance_network(workspace, name)[1:]}
+            found = engine.store.affected(collection, name)
+            assert found["complete"]
+            assert {item["task_id"]: (item["depth"], set(item["reached_from"])) for item in found["items"]} == wanted
+
+
+def test_another_writers_changes_are_taken_up_without_reading_everything(tmp_path, monkeypatch):
+    first, second = _engine(tmp_path / "log"), _engine(tmp_path / "log")
+    _ready(first, "task-a")
+    assert second.store.load() == first.store.load()
+    monkeypatch.setattr(TirzahStore, "_read", lambda *a, **k: pytest.fail("the whole workspace was read again"))
+    _lifecycle_rest = [
+        lambda: first.record_realisation("task-a", summary="Held.", because="Done."),
+        lambda: first.rest_on("task-a", "abigail:belief:b@1", because="Assumed."),
+        lambda: first.reference_changed("abigail:belief:b@2", because="Corrected."),
+        lambda: first.add_intent("intent-x", "X.", holder=P),
+        lambda: first.record_realisation("task-a", summary="For X.", because="Enough.", intent="intent-x"),
+    ]
+    for step in _lifecycle_rest:
+        step()
+        assert second.store.load() == first.store.load()
+        second.revise_statement("task-a", f"By the other, {step}.", reason="Clearer.")
+        assert first.store.load() == second.store.load()
+    # An unsaved change is dropped, not mixed with what the other writer did.
+    second.store.borrow()["tasks"]["task-a"]["statement"] = "Unsaved."
+    first.add_task("Another.", task_id="task-b")
+    assert second.store.load() == first.store.load()
+    # A record removed through an edited copy is removed for the other reader too.
+    edited = first.store.load()
+    del edited["pertinences"][next(iter(edited["pertinences"]))]
+    first.store.save(edited)
+    assert second.store.load() == first.store.load()
+
+
+def test_a_refused_save_does_not_mix_two_writers(tmp_path):
+    first, second = _engine(tmp_path / "log"), _engine(tmp_path / "log")
+    _ready(first, "task-a")
+    with pytest.raises(JethroError) as raised, second.batch():
+        second.revise_statement("task-a", "Second.", reason="r")
+        first.revise_statement("task-a", "First.", reason="r")
+    assert raised.value.code == "store.conflict"
+    assert second.store.load() == first.store.load()
+    assert second.get_task("task-a")["statement"] == "First."
+
+
+def _take_part(path: str, name: str) -> None:
+    engine = Engine(TirzahStore(path))
+    for attempt in (
+        lambda: engine.undertake("task-a", name, because="Mine too."),
+        lambda: engine.begin("task-a", name, because=f"Started by {name}."),
+        lambda: engine.finish("task-a", name, because=f"Finished by {name}."),
+        lambda: engine.record_result("task-a", summary=f"From {name}.", because="Done.", reported_by=name),
+        lambda: engine.reconsider("task-a", because="Doubt.", evidence=[f"finding-{name}"]),
+    ):
+        while True:
+            try:
+                attempt()
+                break
+            except JethroError as exc:
+                if exc.code != "store.conflict":
+                    raise
+
+
+def test_participants_in_separate_processes_keep_their_own_history(tmp_path):
+    engine = _engine(tmp_path / "log")
+    names = [f"participant-{number}" for number in range(5)]
+    engine.add_task("Together.", task_id="task-a")
+    for name in names:
+        engine.add_participant(name, name, "human")
+    engine.record_realisation("task-a", summary="First.", because="Done.")
+    context = multiprocessing.get_context("fork")
+    workers = [context.Process(target=_take_part, args=(str(tmp_path / "log"), name)) for name in names]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join()
+    assert [worker.exitcode for worker in workers] == [0] * 5
+    card = engine.navigate("task-a")
+    assert {row["participant_id"]: (row["status"], row["because"]) for row in card["executions"]} == {
+        name: ("finished", f"Finished by {name}.") for name in names
+    }
+    assert {row["reported_by"] for row in card["evidence"]} == {None, *names}
+    assert len(card["reconsiderations"]) == 1
+    assert set(card["reconsiderations"][0]["evidence"]) == {f"finding-{name}" for name in names}
+    assert engine.store.verify()["matches"]

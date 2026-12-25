@@ -3,14 +3,13 @@
   "suppliers": {
     "deborah": {
       "repository": "https://github.com/gellsmore-svg/Deborah.git",
-      "revision": "3ed16f73e481feb20d360b199bb15182722e1b5c",
-      "pull_request": "https://github.com/gellsmore-svg/Deborah/pull/27"
+      "revision": "ba0764e448ad8960e0d467f1ee6172c80ba1e2cf",
+      "note": "Merge of pull request 27 on main."
     },
     "tirzah": {
       "repository": "https://github.com/gellsmore-svg/tirzah.git",
-      "revision": "6f14125142e43c5f9cec516c8e5750286c40334b",
-      "pull_request": "https://github.com/gellsmore-svg/tirzah/pull/97",
-      "note": "Stacked on pull request 94, which adds the ledger and the record log. Pull request 95 is not used."
+      "revision": "6d83a4d40abcbaaaef2da0965ef357b67575f947",
+      "note": "Branch feat/reach-and-changes, one commit on main. Main already holds pull requests 94 and 97. Pull request 95 is not used."
     },
     "keturah": {
       "repository": "https://github.com/gellsmore-svg/Keturah.git",
