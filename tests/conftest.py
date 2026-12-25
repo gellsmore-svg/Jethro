@@ -1,4 +1,4 @@
-"""Put pinned supplier checkouts on the path. Jethro does not install them."""
+"""Put pinned supplier checkouts on the path. ``python scripts/suppliers.py`` fetches them."""
 
 from __future__ import annotations
 
@@ -16,9 +16,9 @@ LOCK = ROOT / "suppliers.lock.json"
 
 # A checkout is used only when its HEAD is the locked revision.
 _CANDIDATES = {
-    "deborah": ("JETHRO_DEBORAH", "/tmp/deborah-plan-control", DOMAINS / "Deborah"),
-    "tirzah": ("JETHRO_TIRZAH", "/tmp/tirzah-ledger", DOMAINS / "Tirzah"),
-    "keturah": ("JETHRO_KETURAH", "/tmp/keturah-origin-main", DOMAINS / "Keturah"),
+    "deborah": ("JETHRO_DEBORAH", ROOT / ".deps" / "deborah", DOMAINS / "Deborah"),
+    "tirzah": ("JETHRO_TIRZAH", ROOT / ".deps" / "tirzah", DOMAINS / "Tirzah"),
+    "keturah": ("JETHRO_KETURAH", ROOT / ".deps" / "keturah", DOMAINS / "Keturah"),
 }
 
 
@@ -43,11 +43,11 @@ def _pinned_sources() -> list[Path]:
             continue
         wanted = spec.get("revision")
         for candidate in _CANDIDATES.get(name, ()):
-            if isinstance(candidate, str) and candidate.startswith("JETHRO_"):
+            if isinstance(candidate, str):
                 raw = os.environ.get(candidate)
                 path = Path(raw) if raw else None
             else:
-                path = Path(candidate)
+                path = candidate
             if path is not None and path.is_dir() and _revision(path) == wanted:
                 src = path / "src"
                 if src.is_dir():

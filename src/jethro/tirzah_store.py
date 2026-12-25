@@ -12,6 +12,9 @@ mapping, and nothing else:
   supersedes it, and the earlier state stays in the log.
 - A relationship is also an assertion from one entity to the other, named by
   its kind. References such as ``realisation_of`` are assertions as well.
+- A task whose outcome relies on another task, or on a reference, also has one
+  ``relies_on`` assertion, whatever the relationship is called. Tirzah can
+  follow that one predicate as far as it goes.
 - One save is one Tirzah transaction, and it checks the workspace revision
   inside that transaction.
 """
@@ -23,37 +26,48 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from jethro.errors import JethroError
-from jethro.model import SCHEMA, empty_workspace
-from jethro.store import TrackedStore
+from jethro.model import ACCEPTED_SCHEMAS, SCHEMA, empty_workspace, migrate_workspace, realisation_key, standing_id
+from jethro.projection import relies
+from jethro.store import TrackedStore, _difference, plain_copy
 
 AUTHORITY = "jethro"
 MAPPING = 1
 STATE = "record_state"
 ROOT = "workspace"
-IMMUTABLE = ("events", "results", "runs", "archives")
+RELIES = "relies_on"
+IMMUTABLE = ("events", "results", "runs", "grounds", "archives")
 
 # field -> (predicate, collection the field names). Contextual scopes are not
 # listed: they qualify a record and are read from it.
 REFERENCES: dict[str, dict[str, tuple[str, str]]] = {
     "intents": {"holder": ("held_by", "participants")},
     "outcomes": {"intent_id": ("outcome_of", "intents")},
-    "results": {"task_id": ("result_of", "tasks")},
+    "results": {"task_id": ("result_of", "tasks"), "execution_ids": ("produced_by", "executions")},
+    "grounds": {
+        "origin_task_id": ("ground_about", "tasks"),
+        "origin_reference_id": ("ground_about", "references"),
+    },
     "runs": {"task_id": ("run_of", "tasks"), "binding_id": ("run_under", "relationships")},
     "archives": {"task_id": ("archive_of", "tasks")},
     "events": {"task_id": ("concerns", "tasks")},
-    "executions": {"task_id": ("execution_of", "tasks"), "participant_id": ("executed_by", "participants")},
+    "executions": {"task_id": ("execution_of", "tasks"), "participant_id": ("executed_by", "participants"),
+                   "joins": ("cooperates_with", "executions")},
     "realisations": {"task_id": ("realisation_of", "tasks"), "evidence_id": ("established_by", "results")},
     "pertinences": {"task_id": ("assesses", "tasks")},
     "conditions": {"task_id": ("condition_on", "tasks")},
     "reconsiderations": {
         "task_id": ("reconsiders", "tasks"),
         "origin_task_id": ("reconsideration_arises_from", "tasks"),
+        "origin_reference_id": ("reconsideration_arises_from", "references"),
+        "ground_id": ("reconsidered_on", "grounds"),
     },
 }
 _TARGETS = {
     "serves_intent": ("intents",),
     "contributes_to_outcome": ("outcomes",),
-    "arises_from": ("circumstances",),
+    "arises_from": ("circumstances", "references"),
+    "rests_on": ("references",),
+    "about": ("references",),
     "proposed_for": ("participants",),
     "undertaken_by": ("participants",),
     "contributes_as": ("participants",),
@@ -76,13 +90,15 @@ class TirzahStore(TrackedStore):
         if self.path.is_file():
             raise JethroError(
                 "tirzah.snapshot",
-                f"{self.path} is a file. Jethro 0.3 keeps a Tirzah record log in a directory. "
+                f"{self.path} is a file. Jethro keeps a Tirzah record log in a directory. "
                 "Import a 0.2 snapshot with: jethro migrate SOURCE DESTINATION",
             )
         self._errors, record_log = _tirzah()
         with self._translated():
             self.log = record_log.open(self.path)
         self._seen: int | None = None
+        # What an older version left in the log. The next save brings it up to date.
+        self._older: dict[str, Any] | None = None
         self._adopt(empty_workspace())
 
     def close(self) -> None:
@@ -92,9 +108,11 @@ class TirzahStore(TrackedStore):
         try:
             with self._translated():
                 super().save(workspace)
-        except BaseException:
+        except BaseException as exc:
             # Whether the change was published is the log's to say. Read it again.
-            self._seen = None
+            # A refused save wrote nothing, and what the other writer did has been taken up.
+            if not (isinstance(exc, JethroError) and exc.code == "store.conflict"):
+                self._seen = None
             raise
 
     # Bounded reads that do not load the workspace.
@@ -150,6 +168,24 @@ class TirzahStore(TrackedStore):
             items.append({"collection": kind, "id": identifier, "direction": row["direction"]})
         return {"total": page.total, "complete": page.complete, "items": items}
 
+    def affected(self, collection: str, record_id: str, *, limit: int = 1000) -> dict[str, Any]:
+        """The tasks whose outcomes rely on this task or reference, nearest first, from the index."""
+        start = _entity(collection, record_id)
+        with self._reading() as present:
+            if not present or self.log.get_entity(self.instance, start) is None:
+                return {"complete": True, "items": []}
+            found = self.log.reach(self.instance, [start], [(RELIES, "in")], limit=limit)
+        return {
+            "complete": found["complete"],
+            "items": [
+                {
+                    "task_id": _identifier(item["entity_id"]), "depth": item["depth"],
+                    "reached_from": list(dict.fromkeys(_identifier(step["entity_id"]) for step in item["reached_from"])),
+                }
+                for item in found["items"] if item["entity_id"] != start
+            ],
+        }
+
     def task_history(self, task_id: str, *, limit: int | None = 100, offset: int = 0) -> dict[str, Any]:
         """One page of the events that concern a task, oldest first."""
         with self._reading():
@@ -165,7 +201,7 @@ class TirzahStore(TrackedStore):
             marker = present and self.log.get_assertion(self.instance, f"{ROOT}@{revision:012d}")
             if not marker:
                 raise JethroError("store.revision", f"there is no workspace revision {revision}")
-            return self._read(at=marker["revision"])
+            return migrate_workspace(self._read(at=marker["revision"]))
 
     def verify(self) -> dict[str, Any]:
         """Replay the log and compare it with the index. This reads the whole log."""
@@ -194,8 +230,44 @@ class TirzahStore(TrackedStore):
             seen = self.log.instance_revision(self.instance) if present else 0
             if seen == self._seen:
                 return
-            self._adopt(self._read() if present else empty_workspace())
+            if self._seen and self._older is None:
+                self._take_changes(self.log.changes(self.instance, self._seen))
+            else:
+                held = self._read() if present else empty_workspace()
+                self._older = plain_copy(held) if held["schema"] != SCHEMA else None
+                self._adopt(migrate_workspace(held))
             self._seen = seen
+
+    def _take_changes(self, found: dict[str, Any]) -> None:
+        """Take up what another writer published since this store last read the log."""
+        patch: dict[str, Any] = {"upserts": {}, "deletes": {}, "revision": self._canonical["revision"]}
+        events = []
+        for row in found["entities"]:
+            if row["entity_type"] == "events":
+                events.append(row["payload"])
+            elif row["entity_type"] in IMMUTABLE:
+                patch["upserts"].setdefault(row["entity_type"], {})[row["payload"]["id"]] = row["payload"]["record"]
+        patch["events_append"] = [row["record"] for row in sorted(events, key=lambda row: row["position"])]
+        gone = [self.log.get_assertion(self.instance, row["assertion_id"]) for row in found["retractions"]]
+        states = {row["subject_id"]: None for row in gone if row["predicate"] == STATE}
+        for row in found["assertions"]:
+            if row["predicate"] == STATE and row["status"] == "active":
+                states[row["subject_id"]] = row["literal"]
+        for entity_id, record in states.items():
+            if entity_id == ROOT:
+                if record["schema"] != SCHEMA:
+                    raise JethroError("tirzah.divergence", f"unsupported workspace schema: {record['schema']!r}")
+                patch["revision"] = record["revision"]
+                continue
+            collection, _, identifier = entity_id.partition(":")
+            if record is not None:
+                key = realisation_key(record) if collection == "realisations" else identifier
+                patch["upserts"].setdefault(collection, {})[key] = record
+                continue
+            for key, held in self._canonical[collection].items():
+                if held.get("id", key) == identifier:
+                    patch["deletes"].setdefault(collection, []).append(key)
+        self._take(patch)
 
     def _committed(self) -> int:
         self._refresh()
@@ -229,19 +301,22 @@ class TirzahStore(TrackedStore):
         for entity_id, row in latest.items():
             if entity_id == ROOT:
                 meta = row["literal"]
-                if meta["schema"] != SCHEMA:
+                if meta["schema"] not in ACCEPTED_SCHEMAS:
                     raise JethroError("tirzah.divergence", f"unsupported workspace schema: {meta['schema']!r}")
-                workspace["revision"] = meta["revision"]
+                workspace["schema"], workspace["revision"] = meta["schema"], meta["revision"]
                 continue
             collection, _, identifier = entity_id.partition(":")
             record = row["literal"]
-            workspace[collection][record["task_id"] if collection == "realisations" else identifier] = record
+            workspace[collection][realisation_key(record) if collection == "realisations" else identifier] = record
         return workspace
 
     def _publish(self, patch: dict[str, Any], revision: int) -> None:
         if "events" in patch:
             raise JethroError("history.append_only", "recorded events are not edited or removed")
         write = _Change(self.log, self.instance, revision)
+        older = self._older
+        if older is not None:
+            patch = _combined(_difference(older, migrate_workspace(plain_copy(older))), patch)
         if not self.log.has_instance(self.instance):
             self.log.create_instance(
                 self.instance, config={"consumer": "jethro", "mapping": MAPPING}, authority=AUTHORITY,
@@ -250,7 +325,7 @@ class TirzahStore(TrackedStore):
         write.state(ROOT, {"revision": revision, "schema": SCHEMA}, "accepted", self._state(ROOT))
         for collection, keys in (patch.get("deletes") or {}).items():
             for key in keys:
-                self._remove(write, collection, self._canonical_id(collection, key))
+                self._remove(write, collection, self._identity(collection, key))
         upserts = patch.get("upserts") or {}
         previous = {}
         for collection, records in upserts.items():
@@ -276,17 +351,18 @@ class TirzahStore(TrackedStore):
                 self._refer(write, collection, entity_id, record, None if before is None else before["literal"])
                 if collection == "relationships":
                     self._relate(write, record, None if before is None else before["literal"])
+        if older is not None:
+            for record in older["relationships"].values():
+                if record["status"] == "active" and record["id"] not in (upserts.get("relationships") or {}):
+                    self._rely(write, record)
+            self._older = None
         # This revision belongs to the transaction that is about to be published.
         self._seen = self.log.instance_revision(self.instance)
 
-    def _canonical_id(self, collection: str, key: str) -> str:
-        return key if collection != "realisations" else self._standing_id(key)
-
-    @staticmethod
-    def _standing_id(task_id: str) -> str:
-        from jethro.model import standing_id
-
-        return standing_id(task_id)
+    def _identity(self, collection: str, key: str) -> str:
+        if collection != "realisations" or self.log.get_entity(self.instance, _entity(collection, key)):
+            return key
+        return standing_id(key)
 
     def _state(self, entity_id: str) -> dict[str, Any] | None:
         rows = self.log.query_assertions(
@@ -303,6 +379,7 @@ class TirzahStore(TrackedStore):
         if collection == "relationships":
             for row in self._links_of(record_id):
                 write.retract(row["assertion_id"])
+            self._rely_no_more(write, record_id)
 
     def _refer(self, write, collection, entity_id, record, before, *, link=None) -> None:
         for field, (predicate, target) in REFERENCES.get(collection, {}).items():
@@ -315,11 +392,18 @@ class TirzahStore(TrackedStore):
                 ).rows:
                     write.retract(row["assertion_id"])
             # A caller may name a holder, or a binding, that this workspace does not hold.
-            if value and self.log.get_entity(self.instance, _entity(target, value)):
-                write.link(link or f"{entity_id}>{predicate}", entity_id, predicate, _entity(target, value))
+            for number, one in enumerate(value if isinstance(value, list) else [value] if value else []):
+                if self.log.get_entity(self.instance, _entity(target, one)):
+                    name = (link or f"{entity_id}>{predicate}") + (f">{number}" if number else "")
+                    write.link(name, entity_id, predicate, _entity(target, one))
 
     def _relate(self, write, record, before) -> None:
         active, was = record["status"] == "active", before is not None and before["status"] == "active"
+        relied = was and relies(before) is not None
+        if active and not relied:
+            self._rely(write, record)
+        elif relied and not (active and relies(record)):
+            self._rely_no_more(write, record["id"])
         if active and not was:
             source = _entity("tasks", record["source"])
             for collection in _TARGETS.get(record["kind"], ("tasks",)):
@@ -334,6 +418,26 @@ class TirzahStore(TrackedStore):
         if was and not active:
             for row in self._links_of(record["id"], before):
                 write.retract(row["assertion_id"])
+
+    def _rely(self, write, record) -> None:
+        ends = relies(record)
+        if ends is None:
+            return
+        dependent, prerequisite = ends
+        target = _entity("references" if record["kind"] == "rests_on" else "tasks", prerequisite)
+        write.link(f"relies:{record['id']}", _entity("tasks", dependent), RELIES, target)
+
+    def _rely_no_more(self, write, relationship_id: str) -> None:
+        state = self._state(_entity("relationships", relationship_id))
+        record = state["literal"] if state else self._canonical["relationships"].get(relationship_id)
+        if record is None:
+            return
+        for end in (record["source"], record["target"]):
+            for row in self.log.query_assertions(
+                self.instance, subject_id=_entity("tasks", end), predicate=RELIES, limit=None,
+            ).rows:
+                if row["assertion_id"].startswith(f"relies:{relationship_id}@"):
+                    write.retract(row["assertion_id"])
 
     def _links_of(self, relationship_id: str, record: dict | None = None) -> list[dict]:
         if record is None:
@@ -383,6 +487,24 @@ def _entity(collection: str, record_id: str) -> str:
     return f"{collection}:{record_id}"
 
 
+def _identifier(entity_id: str) -> str:
+    return entity_id.partition(":")[2]
+
+
+def _combined(first: dict[str, Any], second: dict[str, Any]) -> dict[str, Any]:
+    """One patch with the effect of ``first`` and then ``second``."""
+    upserts = {name: dict(records) for name, records in (first.get("upserts") or {}).items()}
+    deletes = {name: list(keys) for name, keys in (first.get("deletes") or {}).items()}
+    for name, records in (second.get("upserts") or {}).items():
+        upserts.setdefault(name, {}).update(records)
+    for name, keys in (second.get("deletes") or {}).items():
+        for key in keys:
+            upserts.get(name, {}).pop(key, None)
+        deletes.setdefault(name, []).extend(keys)
+    events = [*(first.get("events_append") or []), *(second.get("events_append") or [])]
+    return {"upserts": upserts, "deletes": deletes, "events_append": events}
+
+
 def _tirzah():
     try:
         from tirzah.ledger import LedgerError
@@ -392,7 +514,7 @@ def _tirzah():
             "tirzah.missing",
             "Tirzah's record log is not importable. The local JSON store does not need it.",
         ) from exc
-    if not all(hasattr(RecordLog, name) for name in ("reading", "verify", "instance_revision")):
+    if not all(hasattr(RecordLog, name) for name in ("reading", "verify", "reach", "changes")):
         raise JethroError(
             "tirzah.contract", "this Tirzah's record log is older than the revision in suppliers.lock.json",
         )

@@ -8,3 +8,4 @@ build/
 .scl/lock
 *.json.tmp
 *.json.lock
+.deps/

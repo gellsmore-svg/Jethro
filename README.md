@@ -6,7 +6,7 @@ It is not a task list, a workflow engine, a calendar, or a job queue. A recommen
 
 The name recalls Jethro's advice in Exodus 18: distribute the work, and do not make one person the only judge of every case.
 
-This repository is usable on its own. It can later sit in the Abigail suite. It does not import Abigail, and this version does not integrate into Abigail's runtime. Supplier changes, where a Jethro requirement needed them, are on separate branches: Deborah pull request 27, and Tirzah pull request 97, which builds on pull request 94.
+This repository is usable on its own. It can later sit in the Abigail suite. It does not import Abigail, and this version does not integrate into Abigail's runtime. Deborah pull request 27 and Tirzah pull requests 94 and 97 are merged. This version also needs the Tirzah branch `feat/reach-and-changes`.
 
 ## Install
 
@@ -18,7 +18,7 @@ python3 -m venv .venv
 pip install -e ".[dev]"
 ```
 
-Deborah, Tirzah and Keturah are optional at runtime. Point `PYTHONPATH` at the revisions in `suppliers.lock.json` when you want those adapters.
+Deborah, Tirzah and Keturah are optional at runtime. `python3 scripts/suppliers.py` fetches them into `.deps/`. Point `PYTHONPATH` at the revisions in `suppliers.lock.json` when you want those adapters.
 
 ```bash
 export PYTHONPATH="/path/to/Deborah/src:/path/to/Tirzah/src:/path/to/Keturah/src"
@@ -64,8 +64,9 @@ The library entry is `jethro.Engine`. Errors are `jethro.JethroError` with a sta
 - `docs/deborah-limitations.md` — what Jethro reads from Deborah, including an export that carries control
 - `docs/persistence.md` — the two stores, why Tirzah's record log was chosen, and moving from 0.2
 - `docs/integration.md` — what Abigail and Noah can rely on
-- `docs/report-0.3.md` — what 0.3 did, measured results, limits and open questions
-- `benchmarks/run.py` — measures both stores; `benchmarks/results-0.3.0.json` is one run
+- `docs/reconsideration.md` — how a change elsewhere reaches tasks
+- `docs/report-0.4.md` — what 0.4 did, measured results, limits and open questions; `docs/report-0.3.md` is the one before
+- `benchmarks/run.py` — measures both stores; `benchmarks/results-0.4.0.json` is one run
 - `suppliers.lock.json` — the Deborah, Tirzah and Keturah revisions the integration tests import
 - `docs/navigation.md` — cards and projections for a future navigator
 - `examples/shape-specification.cairn.md` — the process the demonstration binds

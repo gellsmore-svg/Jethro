@@ -30,7 +30,7 @@ def test_init_add_and_project(tmp_path, capsys):
 def test_contract(capsys):
     assert main(["contract"]) == 0
     contract = json.loads(capsys.readouterr().out)
-    assert contract["schema"] == "jethro.public.v2"
+    assert contract["schema"] == "jethro.public.v3"
     assert "actionable" in contract["views"]
 
 

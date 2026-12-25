@@ -53,6 +53,7 @@ def _plain() -> dict:
 
 
 _OBJECT = {"type": "object"}
+_STRINGS = {"type": "array", "items": {"type": "string"}}
 
 _CAPABILITIES = (
     (
@@ -87,9 +88,10 @@ _CAPABILITIES = (
     ),
     (
         "record_realisation",
-        "Record that the caller judges the task outcome to hold. A completed process run does not do this.",
+        "Record a result and judge that it suffices, for the intent or participant named and no other. A completed process run does not do this.",
         {"type": "object", "properties": {
             "task_id": {"type": "string"}, "summary": {"type": "string"}, "because": {"type": "string"},
+            "participant": {"type": "string"}, "intent": {"type": "string"}, "evidence": _STRINGS,
         }, "required": ["task_id", "summary", "because"]},
         ["task", "realisation"],
     ),
@@ -106,7 +108,17 @@ _CAPABILITIES = (
         "Record that changed evidence makes it pertinent to ask whether a realisation, and what relies on it, still suffices. This invalidates nothing.",
         {"type": "object", "properties": {
             "task_id": {"type": "string"}, "because": {"type": "string"}, "intent": {"type": "string"},
+            "evidence": _STRINGS, "delivery_id": {"type": "string"},
         }, "required": ["task_id", "because"]},
+        ["task", "reconsideration"],
+    ),
+    (
+        "report_change",
+        "Report that something tasks rest on, such as an understanding, a decision or a requirement, has changed where it is held. The tasks it touches are returned. This invalidates nothing.",
+        {"type": "object", "properties": {
+            "reference": {"type": "string"}, "because": {"type": "string"}, "intent": {"type": "string"},
+            "evidence": _STRINGS, "delivery_id": {"type": "string"},
+        }, "required": ["reference", "because"]},
         ["task", "reconsideration"],
     ),
 )

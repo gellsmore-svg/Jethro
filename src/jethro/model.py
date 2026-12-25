@@ -12,10 +12,9 @@ import re
 import uuid
 from typing import Any
 
-SCHEMA = "jethro.workspace.v3"
-PREVIOUS_SCHEMA = "jethro.workspace.v2"
-LEGACY_SCHEMA = "jethro.workspace.v1"
-ACCEPTED_SCHEMAS = {SCHEMA, PREVIOUS_SCHEMA, LEGACY_SCHEMA}
+SCHEMA = "jethro.workspace.v4"
+EARLIER_SCHEMAS = ("jethro.workspace.v1", "jethro.workspace.v2", "jethro.workspace.v3")
+ACCEPTED_SCHEMAS = {SCHEMA, *EARLIER_SCHEMAS}
 
 # Identifiers stay inside the token Tirzah's experimental consumer accepts,
 # so the same id can be an entity key without renaming.
@@ -42,6 +41,9 @@ RELATION_KINDS: dict[str, tuple[str, bool, bool]] = {
     "succeeds": ("succession", False, False),
     "instance_of": ("recurrence", False, False),
     "contributes_as": ("commitment", False, False),
+    # To something another component owns. The outcome relies on it, or merely concerns it.
+    "rests_on": ("reliance", False, False),
+    "about": ("reference", False, False),
 }
 
 # Abigail's accepted qualitative pertinence dimensions. Values are phrases.
@@ -87,6 +89,8 @@ def empty_workspace() -> dict[str, Any]:
         "deliveries": {},
         "dissonances": {},
         "reconsiderations": {},
+        "grounds": {},
+        "references": {},
         "archives": {},
         "events": [],
     }
@@ -95,6 +99,22 @@ def empty_workspace() -> dict[str, Any]:
 def standing_id(task_id: str) -> str:
     """The identity of a task's realisation. It is not the task's identity."""
     return _derived_id("rlz", task_id)
+
+
+def contextual_id(task_id: str, scope: str) -> str:
+    """The identity of a task's realisation in one context. ``*`` is the task's own."""
+    if scope == "*":
+        return standing_id(task_id)
+    return f"rlz-{hashlib.sha256(f'{task_id}|{scope}'.encode('utf-8')).hexdigest()[:16]}"
+
+
+def realisation_key(record: dict[str, Any]) -> str:
+    """Where a realisation is kept: by task, or by its own id when it holds in one context only."""
+    return record["task_id"] if (record.get("scope") or "*") == "*" else record["id"]
+
+
+def no_context() -> dict[str, Any]:
+    return {"participant": None, "intent": None, "circumstances": []}
 
 
 def _derived_id(prefix: str, record_id: str) -> str:
@@ -126,7 +146,7 @@ def canonical_scope(context: dict[str, Any]) -> str:
 
 
 def migrate_workspace(data: dict[str, Any]) -> dict[str, Any]:
-    """Read a 0.1 or 0.2 workspace. A current workspace is returned as it is.
+    """Read a 0.1, 0.2 or 0.3 workspace. A current workspace is returned as it is.
 
     0.1 and 0.2 kept a growing history inside each realisation and execution.
     That record is moved, unchanged, into ``archives``, and the current record
@@ -139,7 +159,9 @@ def migrate_workspace(data: dict[str, Any]) -> dict[str, Any]:
     data["revision"] = int(data["revision"] or 0)
     if data["schema"] == SCHEMA:
         return data
-    if data["schema"] == LEGACY_SCHEMA:
+    if data["schema"] == EARLIER_SCHEMAS[2]:
+        return _from_v3(data)
+    if data["schema"] == EARLIER_SCHEMAS[0]:
         executions = {}
         for key, record in data["executions"].items():
             row = {"contribution": None, "purpose": None, "redundancy": None, "task_id": key, **record}
@@ -168,6 +190,43 @@ def migrate_workspace(data: dict[str, Any]) -> dict[str, Any]:
             "evidence_id": evidence[-1] if evidence else None,
             "realised_count": realised or int(row.get("status") == "realised"),
         }
+    return _from_v3(data)
+
+
+def _from_v3(data: dict[str, Any]) -> dict[str, Any]:
+    """0.3 kept one reason and one list of evidence in each notice, and one standing for a task.
+
+    The reason and evidence become a ground that notices refer to, so later
+    evidence can join it. The standing becomes the one that holds in no
+    particular context. Notices that 0.3 closed stay closed.
+    """
+    for row in data["realisations"].values():
+        row.setdefault("scope", "*")
+        row.setdefault("context", no_context())
+        row.setdefault("contextual", [])
+        row.setdefault("holds_everywhere_because", None)
+    episodes: dict[str, dict[tuple, dict]] = {}
+    for note in sorted(data["reconsiderations"].values(), key=lambda row: (row["at"] or "", row["id"])):
+        if "from_ground" in note:
+            continue
+        because, evidence = note.pop("because"), note.pop("evidence", None) or []
+        held = episodes.setdefault(note["episode"], {})
+        ground = held.get((because, tuple(evidence)))
+        if ground is None:
+            ground = held[(because, tuple(evidence))] = {
+                "id": _derived_id("gnd", note["id"]), "episode": note["episode"], "position": len(held) + 1,
+                "origin_task_id": note["origin_task_id"], "origin_reference_id": None,
+                "scope": note["scope"], "context": note["context"],
+                "because": because, "evidence": evidence, "delivery_id": None, "at": note["at"],
+            }
+            data["grounds"][ground["id"]] = ground
+        note.update({
+            "origin_reference_id": None, "ground_id": ground["id"], "from_ground": ground["position"],
+            "through_ground": None, "settlements": [],
+        })
+    for note in data["reconsiderations"].values():
+        if note["status"] != "pertinent" and note["through_ground"] is None:
+            note["through_ground"] = len(episodes[note["episode"]])
     data["schema"] = SCHEMA
     return data
 

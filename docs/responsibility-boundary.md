@@ -18,7 +18,7 @@ Deborah represents processes that realise tasks. Jethro references a Deborah pro
 
 Hoglah executes queued model jobs. A completed model job is evidence a caller may record. It is not, by itself, realisation of a task outcome. Jethro does not queue jobs and does not call a model.
 
-Tirzah supplies semantic persistence and retrieval. Jethro can ground a workspace in Tirzah's experimental consumer. It does not ask Tirzah to define a task, and it does not use Tirzah work records as tasks.
+Tirzah supplies semantic persistence and retrieval. Jethro can keep a workspace in Tirzah's record log. It does not ask Tirzah to define a task, and it does not use Tirzah work records as tasks.
 
 ## Separate facts
 

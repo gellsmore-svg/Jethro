@@ -96,10 +96,24 @@ def measure(kind: str, count: int, directory: Path) -> dict:
         "navigate": many(engine.navigate, names),
         "traverse": many(lambda name: engine.traverse(name, direction="both"), names),
         "participant_projection": many(lambda who: engine.project("attention", participant=who), PEOPLE[:3]),
+        "whole_projection_first_page": many(lambda _: engine.project("all", limit=50), range(3)),
         "intent_projection": many(lambda what: engine.project("intent", intent=what), INTENTS[:3]),
+    }
+    # Another process writes one change. What does it cost a reader that already holds the workspace?
+    other = opened()
+    other.store.load()
+
+    def refresh(name):
+        other.revise_statement(name, "Revised elsewhere.", reason="Clearer.")
+        return timed(engine.store.borrow)[0] * 1000
+
+    times = sorted(refresh(name) for name in names)
+    found["refresh_after_another_writer"] = {
+        "median_ms": round(statistics.median(times), 2), "max_ms": round(times[-1], 2), "calls": len(times),
     }
     if kind == "tirzah":
         store = engine.store
+        found["affected_from_index"] = many(lambda name: store.affected("tasks", name), names)
         found["index_bytes"] = size(path, authoritative=False)
         found["one_record_from_index"] = many(lambda name: store.record("tasks", name), names)
         found["one_task_history_from_index"] = many(store.task_history, names)

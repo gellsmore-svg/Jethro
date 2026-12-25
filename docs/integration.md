@@ -2,7 +2,7 @@
 
 This is what Abigail, and later Noah, can rely on. Neither is integrated in this version. Jethro does not import them, call a model or run on its own.
 
-`jethro contract` prints the machine-readable form, `jethro.public.v2`. Within that version, fields may be added and are not removed or given another meaning.
+`jethro contract` prints the machine-readable form, `jethro.public.v3`. Within that version, fields may be added and are not removed or given another meaning.
 
 ## Abigail
 
@@ -17,6 +17,8 @@ Abigail decides what is pertinent and why. Jethro records what Abigail says, and
 | record evidence and execution | `record_process_run`, `record_realisation` | a run is evidence; only `record_realisation` says the outcome holds |
 | reconsider after changed knowledge | `reconsider`, `reopen`, `confirm` | a contextual question, and its answer |
 | react to an event once | `add_condition`, `apply_event(delivery_id=...)` | one effect, however often it is delivered |
+| relate a task to its own records | `rest_on`, `reference_changed` | a reference, never a copy |
+| record a result apart from its sufficiency | `record_result`, `record_sufficiency` | what was produced; for what it is enough |
 | navigate | `navigate`, `explain`, `traverse`, `history` | nothing |
 
 ```python
@@ -29,7 +31,7 @@ with engine.batch():
 
 What the caller must do:
 
-- **Act only as itself.** Jethro records the participant it is given and does not authenticate it. Abigail calls `undertake` for a person only when that person has said so.
+- **Act only as itself.** Jethro records the participant it is given and does not authenticate it. A host that opens the engine with a `Caller` stops it from committing or reporting as anyone else. Abigail calls `undertake` for a person only when that person has said so.
 - **Give a reason** for every change. Jethro refuses an empty one.
 - **Name the context.** An assessment or a reconsideration without a participant, intent or circumstances applies everywhere.
 - **Handle `store.conflict`** by repeating the operation. Do not save an old copy.
@@ -38,6 +40,15 @@ What the caller must do:
 Errors are `JethroError` with a stable `code`. A malformed identifier raises `ValueError`.
 
 One `Engine` belongs to one thread. Several programs may each open a `TirzahStore` on the same directory.
+
+A program that does not hold an `Engine` uses `jethro.call(engine, operation, arguments)`, which takes and returns JSON. `tests/test_service.py` runs Abigail's whole side of the contract through it.
+
+Answers to the points Abigail's own notes leave to settle:
+
+- **Circles.** Jethro stores a circle of waiting tasks and reports it. Abigail can go on refusing one among its questions.
+- **Origin.** `rest_on(kind="arises_from")` holds `abigail:question:agenda:cbo:17@3` unchanged, and survives rewording of the task.
+- **One store or two.** Either. References carry exact revisions and do not need a shared store.
+- **Who Abigail is.** One digital participant for each mind, bound by the host as the `Caller`.
 
 ## Noah
 

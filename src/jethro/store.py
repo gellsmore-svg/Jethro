@@ -256,7 +256,10 @@ class TrackedStore:
                         f"the workspace revision is {current}; this save was based on {expected}",
                     )
                 if live:
-                    self._publish(self._live_patch(), current + 1)
+                    patch = self._live_patch()
+                    if not patch:
+                        return  # nothing to say, so there is no new revision
+                    self._publish(patch, current + 1)
                 else:
                     self.rollback()
                     self._refresh()
@@ -325,6 +328,19 @@ class TrackedStore:
         self._canonical = live
         self._settle()
 
+    def _take(self, patch: dict[str, Any]) -> None:
+        """Take up a change another writer published, without reading the rest again."""
+        self.rollback()
+        for name, records in (patch.get("upserts") or {}).items():
+            for key, record in records.items():
+                self._canonical[name]._put(key, record)
+        for name, keys in (patch.get("deletes") or {}).items():
+            for key in keys:
+                self._canonical[name]._drop(key)
+        self._canonical["events"].extend(patch.get("events_append") or [])
+        self._canonical["revision"] = patch["revision"]
+        self._settle()
+
     def _live_patch(self) -> dict[str, Any]:
         upserts: dict[str, dict] = {}
         deletes: dict[str, list[str]] = {}
@@ -384,6 +400,7 @@ class JsonStore(TrackedStore):
         self._sig: tuple[int, int, int] | None = None
         # The file already is a journal in the current form, so a change can be appended.
         self._appendable = False
+        self._end = 0
         self._adopt(empty_workspace())
 
     @contextmanager
@@ -402,10 +419,31 @@ class JsonStore(TrackedStore):
         if self.path is None:
             return
         sig = self._stat()
-        if sig != self._sig:
+        if sig == self._sig:
+            return
+        if not self._take_tail(sig):
             data, self._appendable = self._read()
             self._adopt(data)
-            self._sig = sig
+        self._sig = sig
+
+    def _take_tail(self, sig) -> bool:
+        """Take up only the lines another writer appended. False when the file must be read again."""
+        if not (self._appendable and sig and self._sig and sig[0] == self._sig[0] and sig[2] >= self._end):
+            return False
+        with self.path.open("rb") as handle:
+            handle.seek(self._end)
+            tail = handle.read()
+        lines = tail[: tail.rfind(b"\n") + 1].split(b"\n")[:-1]
+        patches = [_parse(line) for line in lines]
+        expected = int(self._canonical["revision"])
+        for patch in patches:
+            expected += 1
+            if not isinstance(patch, dict) or patch.get("revision") != expected or "events" in patch:
+                return False
+        for patch in patches:
+            self._take(patch)
+        self._end += sum(len(line) + 1 for line in lines)
+        return True
 
     def _committed(self) -> int:
         """The revision on disk. If another writer moved it, the live workspace is replaced."""
@@ -432,6 +470,7 @@ class JsonStore(TrackedStore):
                 handle.write(line)
                 handle.flush()
                 os.fsync(handle.fileno())
+                self._end = end + len(line)
             except BaseException:
                 os.ftruncate(handle.fileno(), end)
                 raise
@@ -439,7 +478,8 @@ class JsonStore(TrackedStore):
     def _rewrite(self, line: bytes) -> None:
         """Start a journal that holds everything an older file held, then this change.
 
-        The older file is kept beside it under its own name plus ``.bak``.
+        The older file is kept beside it under its own name plus ``.bak``, or
+        ``.bak2`` and so on when that name is taken.
         """
         header = {"schema": JOURNAL_SCHEMA, "workspace": SCHEMA}
         body = (_dumps(header) + "\n").encode("utf-8")
@@ -448,12 +488,15 @@ class JsonStore(TrackedStore):
             whole = {name: held[name] for name in COLLECTIONS if held[name]}
             base = {"revision": held["revision"], "upserts": whole, "events": held["events"]}
             body += (_dumps(base) + "\n").encode("utf-8")
-            kept = self.path.with_name(self.path.name + ".bak")
-            if not kept.exists():
-                _write_synced(kept, self.path.read_bytes())
+            kept, number = self.path.with_name(self.path.name + ".bak"), 1
+            while kept.exists():  # an earlier version's file may already have that name
+                number += 1
+                kept = self.path.with_name(f"{self.path.name}.bak{number}")
+            _write_synced(kept, self.path.read_bytes())
         temporary = self.path.with_name(self.path.name + ".tmp")
         _write_synced(temporary, body + line)
         os.replace(temporary, self.path)
+        self._end = len(body) + len(line)
 
     def _stat(self) -> tuple[int, int, int] | None:
         if self.path is None or not self.path.is_file():
@@ -473,12 +516,13 @@ class JsonStore(TrackedStore):
         first, _, rest = raw.partition(b"\n")
         header = _parse(first)
         if isinstance(header, dict) and header.get("schema") in {JOURNAL_SCHEMA, PREVIOUS_JOURNAL_SCHEMA}:
-            if header["schema"] == JOURNAL_SCHEMA and header.get("workspace") != SCHEMA:
-                raise ValueError(f"unsupported workspace schema: {header.get('workspace')!r}")
+            held = header.get("workspace") if header["schema"] == JOURNAL_SCHEMA else "jethro.workspace.v2"
+            if held not in ACCEPTED_SCHEMAS:
+                raise ValueError(f"unsupported workspace schema: {held!r}")
             workspace = empty_workspace()
-            if header["schema"] == PREVIOUS_JOURNAL_SCHEMA:
-                workspace["schema"] = "jethro.workspace.v2"
+            workspace["schema"] = held
             complete = rest[: rest.rfind(b"\n") + 1]
+            self._end = len(first) + 1 + len(complete)
             for index, line in enumerate(complete.split(b"\n")[:-1], start=2):
                 if not line.strip():
                     continue
@@ -486,7 +530,7 @@ class JsonStore(TrackedStore):
                 if not isinstance(patch, dict):
                     raise ValueError(f"torn or corrupt journal at line {index}")
                 _apply_patch(workspace, patch)
-            return migrate_workspace(workspace), header["schema"] == JOURNAL_SCHEMA
+            return migrate_workspace(workspace), held == SCHEMA
         data = _parse(raw)
         if not isinstance(data, dict) or data.get("schema") not in ACCEPTED_SCHEMAS:
             found = data.get("schema") if isinstance(data, dict) else None

@@ -15,6 +15,7 @@ from typing import Any
 
 from jethro.errors import JethroError
 from jethro.contracts import VIEWS
+from jethro.refs import described, task_ref
 
 
 def project(
@@ -24,8 +25,19 @@ def project(
     participant: str | None = None,
     intent: str | None = None,
     circumstances: list[str] | None = None,
+    outcome: str | None = None,
+    related_to: str | None = None,
+    relationship: str | None = None,
+    evidence: str | None = None,
+    relies_on: str | None = None,
     limit: int = 50,
 ) -> dict[str, Any]:
+    """The tasks one view shows in one context, each with why it is there.
+
+    ``outcome``, ``related_to``, ``relationship``, ``evidence`` and
+    ``relies_on`` narrow any view, and add their own reason. ``total`` counts
+    what matched before ``limit``.
+    """
     if view not in VIEWS:
         raise JethroError("projection.view", f"unknown view {view!r}")
     if limit < 1:
@@ -35,25 +47,92 @@ def project(
     if view in {"proposed", "undertaken", "attention"} and not participant:
         raise JethroError("projection.participant", f"the {view} view needs a participant id")
 
+    index = _Index(workspace)
+    narrowed = _narrowed(
+        workspace, outcome=outcome, related_to=related_to, relationship=relationship,
+        evidence=evidence, relies_on=relies_on,
+    )
     if view == "recent":
-        items = _recent(workspace, participant, intent, circumstances, limit)
+        chosen = _recent(workspace, participant)
     else:
-        index = _Index(workspace)
-        chosen = []
-        for task in workspace["tasks"].values():
-            reasons = _reasons(workspace, task, view, participant, intent, circumstances, index)
+        chosen = {}
+        for task_id in sorted(workspace["tasks"] if narrowed is None else narrowed):
+            reasons = _reasons(
+                workspace, workspace["tasks"][task_id], view, participant, intent, circumstances, index,
+            )
             if reasons:
-                chosen.append(_item(workspace, task, reasons, participant, intent, circumstances, index))
-        chosen.sort(key=lambda item: item["task_id"])
-        items = chosen[:limit]
+                chosen[task_id] = reasons
+    if narrowed is not None:
+        chosen = {task_id: [*rows, *narrowed[task_id]] for task_id, rows in chosen.items() if task_id in narrowed}
+    items = [
+        _item(workspace, workspace["tasks"][task_id], chosen[task_id], participant, intent, circumstances, index)
+        for task_id in list(chosen)[:limit]
+    ]
     return {
         "schema": "jethro.projection.v2",
         "view": view,
         "participant": participant,
         "intent": intent,
         "circumstances": list(circumstances or []),
+        "narrowed_by": {
+            key: value for key, value in (
+                ("outcome", outcome), ("related_to", related_to), ("relationship", relationship),
+                ("evidence", evidence), ("relies_on", relies_on),
+            ) if value
+        },
+        "total": len(chosen),
         "items": items,
     }
+
+
+def _narrowed(workspace, *, outcome, related_to, relationship, evidence, relies_on) -> dict[str, list[dict]] | None:
+    """Tasks that satisfy every filter, each with the reason. None when there is no filter."""
+    found: list[dict[str, list[dict]]] = []
+    tasks = workspace["tasks"]
+    if outcome:
+        if outcome not in workspace["outcomes"]:
+            raise JethroError("record.missing", f"{outcome} is not in outcomes")
+        found.append({
+            rel["source"]: [{"code": "contributes_to_outcome", "text": rel["reason"]}]
+            for rel in _active(workspace, kind="contributes_to_outcome", target=outcome)
+        })
+    if related_to or relationship:
+        rows: dict[str, list[dict]] = defaultdict(list)
+        for rel in _active(workspace, kind=relationship):
+            for end, other in ((rel["source"], rel["target"]), (rel["target"], rel["source"])):
+                if end in tasks and related_to in {None, other}:
+                    rows[end].append({"code": "related", "text": f"{rel['kind']} {other}: {rel['reason']}"})
+        found.append(rows)
+    if evidence:
+        rows = defaultdict(list)
+        for row in workspace["pertinences"].values():
+            if row["active"] and evidence in row["evidence"]:
+                rows[row["task_id"]].append({"code": "evidence", "text": f"cited for its pertinence: {row['because']}"})
+        for result in workspace["results"].values():
+            if evidence == result["id"] or evidence in (result.get("evidence") or []):
+                rows[result["task_id"]].append({"code": "evidence", "text": f"supports a result: {result['summary']}"})
+        for run in workspace["runs"].values():
+            if evidence == run["id"]:
+                rows[run["task_id"]].append({"code": "evidence", "text": "a process run of this task"})
+        by_episode = grounds_by_episode(workspace)
+        for note in workspace["reconsiderations"].values():
+            for ground in grounds_of(note, by_episode):
+                if evidence in ground["evidence"]:
+                    rows[note["task_id"]].append({
+                        "code": "evidence", "text": f"cited when it was reconsidered: {ground['because']}",
+                    })
+        found.append(rows)
+    if relies_on:
+        if relies_on not in tasks and relies_on not in workspace["references"]:
+            raise JethroError("record.missing", f"{relies_on} is neither a task nor a reference")
+        found.append({
+            step["task_id"]: [{"code": "relies_on", "text": f"relies on {relies_on}, {step['depth']} step(s) away"}]
+            for step in reliance_network(workspace, relies_on)[1:]
+        })
+    if not found:
+        return None
+    shared = set(found[0]).intersection(*found[1:])
+    return {task_id: [reason for rows in found for reason in rows[task_id]] for task_id in shared}
 
 
 def explain(
@@ -100,7 +179,7 @@ def explain(
         because.append("the task has been superseded")
     elif outcome == "under_reconsideration":
         notices = open_notices(workspace, task_id, participant, intent, circumstances, index)
-        because.extend(reconsideration_text(workspace, note) for note in notices)
+        because.extend(reconsideration_text(workspace, note, index) for note in notices)
         if not notices:
             because.append("a previous realisation is being reconsidered")
     if participant:
@@ -219,34 +298,134 @@ def outcome_standing(
     circumstances: list[str] | None = None,
     index: "_Index | None" = None,
 ) -> str:
-    """The standing in one context. A notice for another context does not change it."""
-    base = (workspace["realisations"].get(task_id) or {}).get("status") or "open"
-    if base != "realised":
-        return base
-    if open_notices(workspace, task_id, participant, intent, circumstances, index):
+    """The standing in one context.
+
+    A result that was judged sufficient for one intent does not say so for
+    another, and a notice for another context does not change this one.
+    """
+    rows = standings(workspace, task_id)
+    if rows and rows[0]["status"] == "superseded":
+        return "superseded"
+    here = {
+        row["status"] for row in rows
+        if row["realised_count"] and applies(row["context"], participant, intent, circumstances)
+    }
+    if not here:
+        return "open"
+    if "realised" not in here or open_notices(workspace, task_id, participant, intent, circumstances, index):
         return "under_reconsideration"
-    return base
+    return "realised"
+
+
+def standings(workspace: dict[str, Any], task_id: str) -> list[dict[str, Any]]:
+    """What was concluded about this task: in no particular context, then in each particular one."""
+    whole = workspace["realisations"].get(task_id)
+    if whole is None:
+        return []
+    return [whole, *(workspace["realisations"][record_id] for record_id in whole["contextual"])]
+
+
+def concluded(workspace: dict[str, Any], task_id: str, context: dict[str, Any]) -> bool:
+    """Whether some result was judged sufficient in a context that this one touches."""
+    rows = standings(workspace, task_id)
+    return bool(rows) and rows[0]["status"] != "superseded" and any(
+        row["realised_count"] and overlaps(row["context"], context) for row in rows
+    )
 
 
 def open_notices(
     workspace, task_id, participant=None, intent=None, circumstances=None, index: "_Index | None" = None,
 ) -> list[dict[str, Any]]:
-    """Reconsiderations of this task that are pertinent in this context."""
+    """Reconsiderations of this task that are pertinent in this context.
+
+    A question asked in general can have been answered for one context. It
+    stays open for the others, and later evidence opens it again for all.
+    """
     rows = index.notices.get(task_id, ()) if index is not None else (
         note for note in workspace["reconsiderations"].values()
         if note["task_id"] == task_id and note["status"] == "pertinent"
     )
-    return [note for note in rows if applies(note["context"], participant, intent, circumstances)]
+    return [
+        note for note in rows
+        if applies(note["context"], participant, intent, circumstances)
+        and not settled_in(workspace, note, participant, intent, circumstances, index)
+    ]
+
+
+def settled_in(
+    workspace, note, participant=None, intent=None, circumstances=None, index: "_Index | None" = None,
+) -> bool:
+    """Whether an open question was answered for this context, on all the evidence so far."""
+    if not note["settlements"]:
+        return False
+    by_episode = index.grounds if index is not None else grounds_by_episode(workspace)
+    latest = by_episode[note["episode"]][-1]["position"]
+    return any(
+        row["through_ground"] == latest and applies(row["context"], participant, intent, circumstances)
+        for row in note["settlements"]
+    )
+
+
+def grounds_by_episode(workspace: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    found: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for ground in workspace["grounds"].values():
+        found[ground["episode"]].append(ground)
+    for rows in found.values():
+        rows.sort(key=lambda row: row["position"])
+    return found
+
+
+def grounds_of(note: dict[str, Any], by_episode: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """Every reason and piece of evidence this notice was open for, in the order it arrived."""
+    last = note["through_ground"]
+    return [
+        ground for ground in by_episode.get(note["episode"], ())
+        if ground["position"] >= note["from_ground"] and (last is None or ground["position"] <= last)
+    ]
+
+
+def notice(workspace, note, by_episode: dict[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
+    """A notice with the reasons and evidence it refers to. The latest 100 are listed and all are counted."""
+    grounds = grounds_of(note, grounds_by_episode(workspace) if by_episode is None else by_episode)
+    origin = note["origin_reference_id"]
+    return {
+        **note,
+        "origin": described(workspace["references"][origin])["ref"] if origin else task_ref(note["origin_task_id"]),
+        "because": _joined(list(dict.fromkeys(ground["because"] for ground in grounds))),
+        "evidence": list(dict.fromkeys(item for ground in grounds for item in ground["evidence"])),
+        "grounds": [
+            {key: ground.get(key) for key in ("id", "because", "evidence", "by", "delivery_id", "at")}
+            for ground in grounds[-100:]
+        ],
+        "grounds_total": len(grounds),
+    }
+
+
+def _joined(reasons: list[str], most: int = 5) -> str:
+    earlier = [f"({len(reasons) - most} earlier reasons)"] if len(reasons) > most else []
+    return "; ".join([*earlier, *reasons[-most:]])
+
+
+def cooperating(workspace: dict[str, Any], record: dict[str, Any]) -> set[str]:
+    """This execution and those it works with, through any that it or they joined."""
+    rows = {row["id"]: row for row in workspace["executions"].values() if row["task_id"] == record["task_id"]}
+    rows[record["id"]] = record
+    group, grew = {record["id"]}, True
+    while grew:
+        grew = False
+        for row in rows.values():
+            if row.get("joins") and (row["id"] in group) != (row["joins"] in group):
+                group |= {row["id"], row["joins"]}
+                grew = True
+    return group
 
 
 def outcome_history(workspace: dict[str, Any], task_id: str) -> list[dict[str, Any]]:
     """Every change of outcome standing, oldest first, from the records that hold it."""
-    row = workspace["realisations"].get(task_id)
-    if row is None:
-        return []
+    ids = {row["id"] for row in standings(workspace, task_id)}
     found = []
     for archive in workspace["archives"].values():
-        if archive["record_id"] == row["id"]:
+        if archive["record_id"] in ids:
             old = archive["record"]
             # 0.1 kept only the standing itself.
             found.extend(dict(entry) for entry in old.get("history") or [
@@ -254,7 +433,7 @@ def outcome_history(workspace: dict[str, Any], task_id: str) -> list[dict[str, A
             ])
     for event in workspace["events"]:
         after = event.get("after") or {}
-        if event["kind"].startswith("outcome_") and after.get("id") == row["id"]:
+        if event["kind"].startswith("outcome_") and after.get("id") in ids:
             found.append({
                 "status": after.get("status"),
                 "because": event["reason"],
@@ -272,24 +451,44 @@ def evidence_ids(workspace: dict[str, Any], task_id: str) -> list[str]:
     for archive in workspace["archives"].values():
         if archive["task_id"] == task_id and archive["collection"] == "realisations":
             found.extend(archive["record"].get("evidence_ids") or [])
-    found.extend(row["id"] for row in workspace["results"].values() if row["task_id"] == task_id)
+    unused = {
+        rel["target"] for rel in _active(workspace, kind="evidenced_by", source=task_id)
+        if not (rel.get("detail") or {}).get("establishes_outcome")
+    }
+    rows = [row for row in workspace["results"].values() if row["task_id"] == task_id and row["id"] not in unused]
+    found.extend(row["id"] for row in sorted(rows, key=lambda row: row["at"] or ""))
     return list(dict.fromkeys(found))
+
+
+def relies(rel: dict[str, Any]) -> tuple[str, str] | None:
+    """The task whose outcome relies on something, and what it relies on, if this relationship says so."""
+    if rel["kind"] == "rests_on":
+        return rel["source"], rel["target"]
+    if not _blocks(rel) or (rel.get("detail") or {}).get("reliance") == "order_only":
+        return None
+    if rel["kind"] == "depends_on":
+        return rel["source"], rel["target"]
+    if rel["kind"] == "enables":
+        return rel["target"], rel["source"]
+    return None
 
 
 def reliance_network(workspace: dict[str, Any], origin: str, *, stop=frozenset()) -> list[dict[str, Any]]:
     """The origin, then every task whose outcome relies on it, nearest first.
 
-    Each task appears once, with its ``depth``, the task before it on one
-    shortest path, and every task through which it was reached. A relationship
-    that only orders the work is not followed.
+    The origin is a task, or a reference that tasks rest on. Each task appears
+    once, with its ``depth``, the task before it on one shortest path, and
+    every task through which it was reached. A relationship that only orders
+    the work is not followed.
     Tasks in ``stop`` are neither listed nor followed.
     """
     if origin in stop:
         return []
     dependents: dict[str, list[tuple[str, str]]] = defaultdict(list)
-    for dependent, prerequisite, rel in blocking_edges(workspace):
-        if (rel.get("detail") or {}).get("reliance") != "order_only":
-            dependents[prerequisite].append((dependent, rel["id"]))
+    for rel in _active(workspace):
+        ends = relies(rel)
+        if ends is not None:
+            dependents[ends[1]].append((ends[0], rel["id"]))
     steps = {origin: {
         "task_id": origin, "before": None, "relationship_id": None, "depth": 0, "reached_from": [],
     }}
@@ -722,6 +921,17 @@ def _reasons(workspace, task, view, participant, intent, circumstances, index: "
         return [{"code": "reconsideration", "text": reconsideration_text(workspace, note)} for note in notices] or [
             {"code": "reconsideration", "text": "a previous realisation is being reconsidered"}
         ]
+    if view == "all":
+        return [{"code": "recorded", "text": _pertinence_text(workspace, task_id, participant, intent, circumstances, index)}]
+    if view == "realised":
+        if outcome_standing(
+            workspace, task_id, participant=participant, intent=intent, circumstances=circumstances, index=index,
+        ) != "realised":
+            return []
+        return [{"code": "realised", "text": realised_text(workspace, task_id, participant, intent, circumstances)}]
+    if view == "blocked":
+        report = explain(workspace, task_id, participant, intent, circumstances, index=index)
+        return [{"code": "blocked", "text": text} for text in _obstacles(report)]
     if view == "superseded":
         if outcome_standing(workspace, task_id) != "superseded":
             return []
@@ -737,6 +947,7 @@ def _item(workspace, task, reasons, participant, intent, circumstances, index: "
     return {
         "schema": "jethro.projected-task.v2",
         "task_id": task["id"],
+        "ref": task_ref(task["id"]),
         "statement": task["statement"],
         "basis": task["basis"],
         "reasons": reasons,
@@ -751,35 +962,211 @@ def _item(workspace, task, reasons, participant, intent, circumstances, index: "
             "unnecessary": report["unnecessary"],
             "because": report["because"],
         },
+        "aspects": aspects(workspace, task["id"], participant, intent, circumstances, index, report, standing),
+        "by_intent": by_intent(workspace, task["id"], participant, circumstances, index),
+        "factors": factors(workspace, task["id"], participant, intent, circumstances, index, report, standing),
     }
 
 
-def _recent(workspace, participant, intent, circumstances, limit) -> list[dict[str, Any]]:
+def aspects(
+    workspace, task_id, participant=None, intent=None, circumstances=None,
+    index: "_Index | None" = None, report=None, standing=None,
+) -> list[dict[str, Any]]:
+    """Everything that is true of the task here, each with why. Several can hold at once."""
+    context = (participant, intent, circumstances)
+    index = index or _Index(workspace)
+    report = report or explain(workspace, task_id, *context, index=index)
+    standing = standing or standing_of(workspace, task_id, *context, index=index, report=report)
+    detail = report["pertinence_detail"]
+    found = []
+
+    def add(name: str, because) -> None:
+        found.append({"aspect": name, "because": because if isinstance(because, list) else [because]})
+
+    status = standing["pertinence"]
+    if status in {"pertinent", "potential", "deferred"}:
+        add({"pertinent": "pertinent", "potential": "potentially pertinent", "deferred": "deferred"}[status],
+            [row["because"] for row in detail["assessments"]])
+    if detail["unresolved"]:
+        add("pertinence disputed", [f"{row['status']}: {row['because']}" for row in detail["assessments"]])
+    for name, kind in (("suggested", "proposed_for"), ("undertaken", "undertaken_by")):
+        people = [rel for rel in index.by_source.get((kind, task_id), ()) if participant in {None, rel["target"]}]
+        if name == "suggested":
+            accepted = _party(workspace, task_id, "undertaken_by", index)
+            people = [rel for rel in people if rel["target"] not in accepted]
+        if people:
+            add(name, [f"{rel['target']}: {rel['reason']}" for rel in people])
+    if report["actionable"]:
+        add("actionable", report["because"][-1])
+    running = [
+        row for row in index.executions.get(task_id, ())
+        if row["status"] == "in_progress" and participant in {None, row["participant_id"]}
+    ]
+    if running:
+        add("in progress", [f"{row['participant_id']}: {row['because']}" for row in running])
+    obstacles = _obstacles(report)
+    if obstacles:
+        add("blocked", obstacles)
+    if report["outcome"] == "realised":
+        add("realised", realised_text(workspace, task_id, *context))
+    if report["outcome"] == "under_reconsideration":
+        notes = open_notices(workspace, task_id, *context, index)
+        add("requires reconsideration", [reconsideration_text(workspace, note, index) for note in notes]
+            or "a previous realisation is being reconsidered")
+    if status == "unnecessary":
+        add("no longer pertinent", detail["because"])
+    elif report["outcome"] == "superseded":
+        add("no longer pertinent", workspace["realisations"][task_id]["because"])
+    return found
+
+
+def _obstacles(report: dict[str, Any]) -> list[str]:
+    """What stands in the way, apart from nobody having taken the task up."""
+    if report["outcome"] in {"realised", "superseded"} or report["pertinence"] == "unnecessary":
+        return []
+    return [text for text in report["because"] if text.startswith(("waiting on ", "blocking cycle: "))]
+
+
+def realised_text(workspace, task_id, participant=None, intent=None, circumstances=None) -> str:
+    rows = [
+        row for row in standings(workspace, task_id)
+        if row["status"] == "realised" and applies(row["context"], participant, intent, circumstances)
+    ]
+    return max(rows, key=lambda row: _specificity(row["context"]))["because"] if rows else ""
+
+
+def intents_of(workspace, task_id, index: "_Index") -> dict[str, dict[str, Any]]:
+    """Each intent the task bears on, and how: directly, through an outcome, or by an assessment."""
+    found: dict[str, dict[str, Any]] = {}
+    for rel in index.by_source.get(("serves_intent", task_id), ()):
+        found.setdefault(rel["target"], {"serves": rel["reason"], "through_outcome": None})
+    for rel in index.by_source.get(("contributes_to_outcome", task_id), ()):
+        intent_id = workspace["outcomes"][rel["target"]]["intent_id"]
+        found.setdefault(intent_id, {"serves": rel["reason"], "through_outcome": rel["target"]})
+    for intent_id in index.assessed_intents.get(task_id, ()):
+        found.setdefault(intent_id, {"serves": None, "through_outcome": None})
+    return found
+
+
+def by_intent(workspace, task_id, participant=None, circumstances=None, index: "_Index | None" = None) -> list[dict]:
+    """The same task seen for each intent it bears on. Its reasons and standing can differ between them."""
+    index = index or _Index(workspace)
+    found = []
+    for intent_id, how in sorted(intents_of(workspace, task_id, index).items()):
+        status, detail = resolve_pertinence(workspace, task_id, participant, intent_id, circumstances, index=index)
+        found.append({
+            "intent_id": intent_id,
+            "statement": workspace["intents"][intent_id]["statement"],
+            **how,
+            "pertinence": status,
+            "unresolved": detail["unresolved"],
+            "because": [row["because"] for row in detail["assessments"]],
+            "degree": _degree(detail),
+            "respects": _respects(detail),
+            "outcome": outcome_standing(
+                workspace, task_id, participant=participant, intent=intent_id, circumstances=circumstances, index=index,
+            ),
+        })
+    return found
+
+
+def factors(
+    workspace, task_id, participant=None, intent=None, circumstances=None,
+    index: "_Index | None" = None, report=None, standing=None,
+) -> list[dict[str, Any]]:
+    """What bears on doing this before something else, as recorded. No score, and no order.
+
+    How much one factor counts against another depends on whose attention it
+    is, so that judgement is left to the reader.
+    """
+    context = (participant, intent, circumstances)
+    index = index or _Index(workspace)
+    report = report or explain(workspace, task_id, *context, index=index)
+    standing = standing or standing_of(workspace, task_id, *context, index=index, report=report)
+    found = []
+    for row in report["pertinence_detail"]["assessments"]:
+        if row["degree"]:
+            found.append({"factor": "degree", "because": row["degree"], "assessment_id": row["id"]})
+        for respect, phrase in sorted(row["respects"].items()):
+            found.append({"factor": respect, "because": phrase, "assessment_id": row["id"]})
+    waiting = _waiting_for(workspace, task_id, index, context) if report["outcome"] != "realised" else []
+    if waiting:
+        found.append({
+            "factor": "others wait for it", "because": f"{len(waiting)} pertinent task(s) wait for this outcome",
+            "task_ids": waiting[:10],
+        })
+    served = [
+        intent_id for intent_id in sorted(intents_of(workspace, task_id, index))
+        if resolve_pertinence(workspace, task_id, participant, intent_id, circumstances, index=index)[0] == "pertinent"
+    ]
+    if len(served) > 1:
+        found.append({"factor": "several intents", "because": f"pertinent to {len(served)} intents", "intent_ids": served})
+    if standing["commitment"] in {"undertaken", "shared"}:
+        found.append({"factor": "commitment", "because": "somebody has undertaken it"})
+    if standing["execution"] in {"in_progress", "paused"}:
+        found.append({"factor": "work begun", "because": f"work is {standing['execution'].replace('_', ' ')}"})
+    if report["outcome"] == "under_reconsideration":
+        found.append({"factor": "reconsideration", "because": "an earlier result may no longer suffice"})
+    for text in _obstacles(report):
+        found.append({"factor": "cannot proceed yet", "because": text})
+    return found
+
+
+def _waiting_for(workspace, task_id, index: "_Index", context) -> list[str]:
+    """Unrealised pertinent tasks that wait for this one, directly or through others, nearest first."""
+    seen, queue, found = {task_id}, deque([task_id]), []
+    while queue:
+        for dependent in index.dependents.get(queue.popleft(), ()):
+            if dependent in seen:
+                continue
+            seen.add(dependent)
+            queue.append(dependent)
+            standing = outcome_standing(workspace, dependent, participant=None, intent=context[1],
+                                        circumstances=context[2], index=index)
+            if standing in {"open", "under_reconsideration"} and resolve_pertinence(
+                workspace, dependent, *context, index=index,
+            )[0] == "pertinent":
+                found.append(dependent)
+    return found
+
+
+def compare(
+    workspace, task_ids: list[str], participant=None, intent=None, circumstances=None,
+) -> dict[str, Any]:
+    """Two or more tasks side by side, by what bears on their relative priority."""
+    if len(set(task_ids)) < 2:
+        raise JethroError("projection.compare", "compare needs at least two tasks")
     index = _Index(workspace)
+    rows = [
+        {"task_id": task_id, "factors": factors(workspace, task_id, participant, intent, circumstances, index)}
+        for task_id in dict.fromkeys(task_ids)
+    ]
+    held = [{(row["factor"], row["because"]) for row in item["factors"]} for item in rows]
+    common = set.intersection(*held)
+    return {
+        "schema": "jethro.comparison.v1",
+        "participant": participant, "intent": intent, "circumstances": list(circumstances or []),
+        "tasks": rows,
+        "differs_in": sorted({name for one in held for name, because in one - common}),
+        "note": "These are the recorded factors. Jethro does not rank them.",
+    }
+
+
+def _recent(workspace, participant) -> dict[str, list[dict[str, str]]]:
     grouped: dict[str, list[dict[str, str]]] = {}
-    order: list[str] = []
     for event in reversed(workspace["events"]):
         task_id = event.get("task_id")
         if not task_id or task_id not in workspace["tasks"]:
             continue
         if participant and not _event_concerns(workspace, event, participant):
             continue
-        if task_id not in grouped:
-            if len(order) >= limit:
-                continue
-            grouped[task_id] = []
-            order.append(task_id)
-        grouped[task_id].append({
+        grouped.setdefault(task_id, []).append({
             "code": "recently_changed",
             "text": event["reason"],
             "event": event["kind"],
             "at": event["at"],
         })
-    items = []
-    for task_id in order:
-        task = workspace["tasks"][task_id]
-        items.append(_item(workspace, task, grouped[task_id], participant, intent, circumstances, index))
-    return items
+    return grouped
 
 
 def _event_concerns(workspace, event, participant) -> bool:
@@ -803,16 +1190,20 @@ def _pertinence_text(workspace, task_id, participant, intent, circumstances, ind
     return detail["because"]
 
 
-def reconsideration_text(workspace: dict[str, Any], note: dict[str, Any]) -> str:
+def reconsideration_text(workspace: dict[str, Any], note: dict[str, Any], index: "_Index | None" = None) -> str:
+    because = notice(workspace, note, None if index is None else index.grounds)["because"]
     if note["task_id"] == note["origin_task_id"]:
-        return f"a previous realisation is being reconsidered: {note['because']}"
+        return f"a previous realisation is being reconsidered: {because}"
     path = reconsideration_path(workspace, note)["path"]
     if len(path) > 8:
         path = [*path[:3], f"({len(path) - 6} more)", *path[-3:]]
-    return (
-        f"a previous realisation relies on {note['origin_task_id']}, which is being reconsidered: "
-        f"{note['because']} (through {' -> '.join(path)})"
-    )
+    if note["origin_reference_id"]:
+        held = described(workspace["references"][note["origin_reference_id"]])
+        path[0] = held["ref"]
+        origin, change = held["ref"], "changed"
+    else:
+        origin, change = note["origin_task_id"], "is being reconsidered"
+    return f"a previous realisation relies on {origin}, which {change}: {because} (through {' -> '.join(path)})"
 
 
 def _waiting_text(workspace, dep) -> str:
@@ -869,6 +1260,16 @@ class _Index:
         for note in workspace["reconsiderations"].values():
             if note["status"] == "pertinent":
                 self.notices[note["task_id"]].append(note)
+        self.grounds = grounds_by_episode(workspace)
+        self.dependents: dict[str, list[str]] = defaultdict(list)
+        for dependent, rows in self.deps.items():
+            for prerequisite, _rel in rows:
+                self.dependents[prerequisite].append(dependent)
+        self.assessed_intents: dict[str, set[str]] = defaultdict(set)
+        for task_id, rows in self.pertinences.items():
+            self.assessed_intents[task_id] = {
+                row["context"]["intent"] for row in rows if (row.get("context") or {}).get("intent")
+            }
         self.executions: dict[str, list] = defaultdict(list)
         for row in workspace["executions"].values():
             if row.get("status") != "finished":
@@ -938,6 +1339,11 @@ def applies(context, participant=None, intent=None, circumstances=None) -> bool:
     if named and not named <= query:
         return False
     return True
+
+
+def overlaps(one: dict[str, Any], other: dict[str, Any]) -> bool:
+    """Whether some situation belongs to both contexts. Two different intents share none."""
+    return all(not one[key] or not other[key] or one[key] == other[key] for key in ("participant", "intent"))
 
 
 def _specificity(context) -> int:

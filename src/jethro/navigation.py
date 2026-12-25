@@ -9,15 +9,23 @@ from typing import Any
 
 from jethro.errors import JethroError
 from jethro.projection import (
+    _dependencies,
+    _Index,
     applies,
-    blocking_cycles,
-    blocking_dependencies,
+    aspects,
+    by_intent,
+    cooperating,
     explain,
+    factors,
+    notice,
     outcome_history,
     reconsideration_path,
     reliance_network,
+    settled_in,
     standing_of,
+    standings,
 )
+from jethro.refs import Ref, described, task_ref
 
 HISTORY_LIMIT = 100
 
@@ -54,6 +62,7 @@ def card(
     processes = []
     evidence = []
     enabling = []
+    references = []
     for rel in rels:
         other = rel["target"] if rel["source"] == task_id else rel["source"]
         direction = "out" if rel["source"] == task_id else "in"
@@ -69,6 +78,10 @@ def card(
             circumstance = workspace["circumstances"].get(other)
             if circumstance:
                 arose.append({"circumstance_id": other, "statement": circumstance["statement"], "reason": rel["reason"]})
+            else:
+                references.append(_reference(workspace, rel))
+        elif rel["kind"] in {"rests_on", "about"} and direction == "out":
+            references.append(_reference(workspace, rel))
         elif rel["kind"] in {"proposed_for", "undertaken_by"} and direction == "out":
             person = workspace["participants"].get(other)
             participants.append({
@@ -76,6 +89,7 @@ def card(
                 "name": None if person is None else person["name"],
                 "kind": None if person is None else person["kind"],
                 "role": "undertaken" if rel["kind"] == "undertaken_by" else "proposed",
+                "proposed_by": (rel.get("detail") or {}).get("proposed_by"),
                 "reason": rel["reason"],
             })
         elif rel["kind"] == "contributes_as" and direction == "out":
@@ -142,7 +156,10 @@ def card(
             "contribution": row.get("contribution"),
             "purpose": row.get("purpose"),
             "redundancy": row.get("redundancy"),
+            "joins": row.get("joins"),
+            "with": _with(workspace, row),
             "because": row.get("because"),
+            "began_at": row.get("began_at"),
             "at": row.get("at"),
         }
         for row in workspace["executions"].values()
@@ -161,7 +178,8 @@ def card(
         for condition in workspace["conditions"].values()
         if condition["task_id"] == task_id
     ]
-    dissonance = [cycle for cycle in blocking_cycles(workspace) if task_id in cycle["path"]]
+    index = _Index(workspace)
+    dissonance = [cycle for cycle in index.cycles if task_id in cycle["path"]]
     dissonance += [
         {
             "id": row["id"],
@@ -173,12 +191,15 @@ def card(
         if task_id in (row.get("path") or [])
     ]
     outcomes = outcome_history(workspace, task_id)
-    standing = standing_of(workspace, task_id, **context)
+    standing = standing_of(workspace, task_id, **context, index=index)
     latest = -history_limit if history_limit else 0
+    seen = (participant, intent, circumstances)
+    report = explain(workspace, task_id, *seen, index=index)
     return {
         "schema": "jethro.navigation.v2",
         "task": {
             "id": task["id"],
+            "ref": task_ref(task["id"]),
             "statement": task["statement"],
             "basis": task["basis"],
             "origin": task["origin"],
@@ -189,12 +210,21 @@ def card(
         "related_tasks": related,
         "realising_process": processes[0] if processes else None,
         "realising_processes": processes,
-        "dependencies": blocking_dependencies(workspace, task_id, **context),
+        "dependencies": _dependencies(workspace, task_id, index, **context),
         "enabling": enabling,
         "pertinence": pertinence,
         "standing": standing,
         "executions": executions,
-        "actionability": explain(workspace, task_id, **context),
+        "actionability": report,
+        "aspects": aspects(workspace, task_id, *seen, index, report, standing),
+        "by_intent": by_intent(workspace, task_id, participant, circumstances, index),
+        "factors": factors(workspace, task_id, *seen, index, report, standing),
+        "references": references,
+        "sufficiency": [
+            {key: row[key] for key in
+             ("id", "scope", "context", "status", "because", "at", "evidence_id", "holds_everywhere_because")}
+            for row in standings(workspace, task_id) if row["realised_count"]
+        ],
         "history": history[latest:],
         "history_total": len(history),
         "historical_outcomes": outcomes[latest:],
@@ -202,9 +232,10 @@ def card(
         "realisation": None if realisation is None else dict(realisation),
         "reconsiderations": [
             {
-                **note,
+                **notice(workspace, note, index.grounds),
                 **reconsideration_path(workspace, note),
-                "applies": applies(note["context"], **context),
+                "applies": applies(note["context"], **context)
+                and not settled_in(workspace, note, *seen, index),
             }
             for note in workspace["reconsiderations"].values()
             if note["task_id"] == task_id and note["status"] == "pertinent"
@@ -253,11 +284,13 @@ def explanation(
     return {
         "schema": "jethro.explanation.v1",
         "task_id": task_id,
+        "ref": task["ref"],
         "statement": task["statement"],
         "context": {**context, "circumstances": list(circumstances or [])},
         "why_it_exists": {
             "basis": task["basis"],
             "origin": task["origin"],
+            "projected_by": task["origin"].get("projected_by"),
             "arose_from": seen["arose_from"],
             "predecessors": seen["succession"]["predecessors"],
             "recurrence": seen["succession"]["recurrence"],
@@ -266,6 +299,9 @@ def explanation(
         "why_pertinent_now": {
             "status": detail["status"], "because": detail["because"], "assessments": detail["assessments"],
         },
+        "for_each_intent": seen["by_intent"],
+        "relative_priority": seen["factors"],
+        "rests_on": [row for row in seen["references"] if row["relationship"] == "rests_on"],
         "to_whom": [
             {"scope": row["scope"], "context": row["context"], "status": row["status"], "because": row["because"]}
             for row in seen["pertinence"]
@@ -285,6 +321,7 @@ def explanation(
         },
         "realisation": {
             "standing": seen["standing"]["outcome"],
+            "sufficient_for": [row for row in seen["sufficiency"] if row["status"] == "realised"],
             "evidence": [row for row in seen["evidence"] if row["establishes_outcome"]],
             "other_evidence": [row for row in seen["evidence"] if not row["establishes_outcome"]],
         },
@@ -314,6 +351,25 @@ def _process(workspace: dict, rel: dict) -> dict:
     }
 
 
+def _reference(workspace: dict, rel: dict) -> dict:
+    """Something another component owns. ``changed_since`` is its revision now, if that is not the one relied on."""
+    held = described(workspace["references"][rel["target"]])
+    relied_on = (rel.get("detail") or {}).get("revision")
+    return {
+        **held,
+        "ref": str(Ref(held["owner"], held["kind"], held["identifier"], relied_on)),
+        "relationship": rel["kind"],
+        "revision": relied_on,
+        "changed_since": held["revision"] if held["revision"] != relied_on else None,
+        "reason": rel["reason"],
+    }
+
+
+def _with(workspace: dict, row: dict) -> list[str]:
+    """The executions this one cooperates with. Empty means it is independent."""
+    return sorted(cooperating(workspace, row) - {row["id"]})
+
+
 def _evidence(workspace: dict, rel: dict) -> dict:
     detail = rel.get("detail") or {}
     run = workspace["runs"].get(rel["target"])
@@ -324,5 +380,8 @@ def _evidence(workspace: dict, rel: dict) -> dict:
         "kind": detail.get("kind") or ("process_run" if run else "result"),
         "establishes_outcome": bool(detail.get("establishes_outcome")),
         "summary": body.get("summary") or body.get("terminal") or rel["reason"],
+        "reported_by": body.get("reported_by"),
+        "execution_ids": list(body.get("execution_ids") or []),
+        "evidence": list(body.get("evidence") or []),
         "reason": rel["reason"],
     }

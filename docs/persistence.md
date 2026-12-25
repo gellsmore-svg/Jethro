@@ -38,6 +38,7 @@ The mapping is in `jethro/tirzah_store.py`. Tirzah does not know it.
 - Events, results, runs and archives never change, so the entity holds the record. Tirzah refuses a different body for the same entity. Jethro refuses to remove one, or to edit the event history.
 - Every other record's state is a `record_state` assertion. A change supersedes it, and the earlier state stays.
 - A relationship is also an assertion between the two entities, named by its kind. `proposed_for` is recorded as `proposed`, and other relationships as `accepted`. Retiring a relationship retracts the assertion and keeps the record.
+- Everything whose outcome relies on something else also has a `relies_on` assertion to it, whatever kind of relationship says so. Tirzah's `reach` can then follow reliance without knowing Jethro's rules. `TirzahStore.affected` does that. A test compares it with the engine on random networks.
 - References such as `realisation_of`, `executed_by` and `concerns` are assertions too, so one task's history can be read without loading the workspace.
 
 ## Transactions
@@ -56,9 +57,19 @@ One operation, or one `Engine.batch`, is one Tirzah transaction and one line in 
 
 ## Bounded reads
 
-`TirzahStore` reads these from the index: `record`, `revisions`, `related`, `task_history` and `load_at`. The first four do not load the workspace. `revisions`, `related` and `task_history` take `limit` and `offset`.
+`TirzahStore` reads these from the index: `record`, `revisions`, `related`, `affected`, `task_history` and `load_at`. All but the last work without loading the workspace. `revisions`, `related` and `task_history` take `limit` and `offset`.
 
-`Engine` works on a workspace in memory. It reads the whole workspace when it opens and after another program writes. The [report](report-0.3.md) has the measured cost.
+`Engine` works on a workspace in memory. It reads the whole workspace when it opens. After another program writes, it reads only what that program wrote. The [report](report-0.4.md) has the measured cost.
+
+## Moving from 0.3
+
+Open the workspace with 0.4. Both stores are read as they are, and the first save writes the new form. A journal is kept beside the new one with `.bak` added, or `.bak2` if that name is taken. A record log needs no copy, because its earlier states stay readable. Jethro 0.3 refuses a workspace that 0.4 has written.
+
+- The reason and evidence of each notice become a ground. No event is altered.
+- 0.3 dropped evidence that arrived in words already used. It cannot be recovered from the workspace. It can be given again.
+- 0.3 let any new result close the questions of every intent. Those notices stay closed, because the result may have been enough. `jethro migrate` lists them under `settled_elsewhere`, and `reconsider` asks again where one was not.
+- Code that calls `record_realisation` or `confirm` without a context now settles only questions asked in general.
+- A notice in `store.load()` no longer has `because` and `evidence`. The notices that `reconsider`, a card and an explanation return still have both.
 
 ## Moving from 0.1 or 0.2
 

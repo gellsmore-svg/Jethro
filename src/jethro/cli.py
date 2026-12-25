@@ -6,16 +6,22 @@ import argparse
 import json
 import sys
 
+from jethro.caller import Caller
 from jethro.contracts import public_contract
 from jethro.engine import Engine
 from jethro.errors import JethroError
 from jethro.migration import import_workspace, open_store
+from jethro.service import call
 from jethro.store import JsonStore
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="jethro", description="Project and inspect relational tasks.")
     parser.add_argument("--store", default="jethro.json", help="a JSON journal, or the directory of a Tirzah record log")
+    parser.add_argument("--as", dest="caller", help="the participant who is running this command")
+    parser.add_argument(
+        "--established-by", default="stated on the command line", help="how that participant is known to be running it",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     init = sub.add_parser("init", help="create an empty workspace")
@@ -60,11 +66,39 @@ def main(argv: list[str] | None = None) -> int:
     begin.add_argument("task_id")
     begin.add_argument("participant_id")
     begin.add_argument("--because", required=True)
+    begin.add_argument("--joins", help="an execution of this task to cooperate with")
+
+    finish = sub.add_parser("finish", help="record that a participant's work on a task ended")
+    finish.add_argument("task_id")
+    finish.add_argument("participant_id")
+    finish.add_argument("--because", required=True)
+
+    propose = sub.add_parser("propose", help="recommend a task to a participant")
+    propose.add_argument("task_id")
+    propose.add_argument("participant_id")
+    propose.add_argument("--because", required=True)
+
+    rest_on = sub.add_parser("rest-on", help="relate a task to something another component owns")
+    rest_on.add_argument("task_id")
+    rest_on.add_argument("reference", help="owner:kind:identifier@revision")
+    rest_on.add_argument("--because", required=True)
+    rest_on.add_argument("--kind", default="rests_on", choices=["rests_on", "about", "arises_from"])
+
+    changed = sub.add_parser("changed", help="something tasks rest on has changed; print the tasks it touches")
+    changed.add_argument("reference", help="owner:kind:identifier@revision")
+    changed.add_argument("--because", required=True)
+    changed.add_argument("--evidence", action="append", default=[], help="repeat for several")
+    changed.add_argument("--delivery-id")
+    _context(changed)
 
     realise = sub.add_parser("realise", help="record an explicit outcome")
     realise.add_argument("task_id")
     realise.add_argument("--summary", required=True)
     realise.add_argument("--because", required=True)
+    realise.add_argument("--evidence", action="append", default=[], help="repeat for several")
+    realise.add_argument("--execution", action="append", default=[], help="repeat for several")
+    realise.add_argument("--holds-everywhere-because", help="why it settles every question asked about the task")
+    _context(realise)
 
     for name, text in (
         ("reopen", "take a realised task up again"),
@@ -75,6 +109,12 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("task_id")
         command.add_argument("--because", required=True)
         _context(command)
+        if name == "confirm":
+            command.add_argument("--holds-everywhere-because", help="why it settles every question asked about the task")
+        else:
+            command.add_argument("--evidence", action="append", default=[], help="repeat for several")
+        if name == "reconsider":
+            command.add_argument("--delivery-id")
 
     relate = sub.add_parser("relate", help="record a relationship")
     relate.add_argument("kind")
@@ -87,6 +127,17 @@ def main(argv: list[str] | None = None) -> int:
     project.add_argument("view")
     _context(project)
     project.add_argument("--limit", type=int, default=50)
+    for name in ("outcome", "related-to", "relationship", "evidence", "relies-on"):
+        project.add_argument(f"--{name}")
+
+    compare = sub.add_parser("compare", help="print what bears on the relative priority of several tasks")
+    compare.add_argument("task_ids", nargs="+")
+    _context(compare)
+
+    request = sub.add_parser("call", help="run one operation of the contract and print a JSON response")
+    request.add_argument("operation")
+    request.add_argument("arguments", nargs="?", default="{}", help="a JSON object, or - to read it from standard input")
+    request.add_argument("--read-only", action="store_true", help="refuse an operation that changes the workspace")
 
     for name, text in (("navigate", "print a navigation card"), ("explain", "print why, for whom, and what next")):
         command = sub.add_parser(name, help=text)
@@ -138,7 +189,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "migrate":
             _print(import_workspace(args.source, _destination(args.destination, args.tirzah)))
             return 0
-        engine = Engine(_destination(args.store, args.command == "init" and args.tirzah))
+        engine = Engine(
+            _destination(args.store, args.command == "init" and args.tirzah),
+            caller=Caller(args.caller, args.established_by) if args.caller else None,
+        )
+        if args.command == "call":
+            text = sys.stdin.read() if args.arguments == "-" else args.arguments
+            response = call(engine, args.operation, json.loads(text), read_only=args.read_only)
+            _print(response)
+            return 0 if response["ok"] else 1
         if args.command == "verify":
             if not hasattr(engine.store, "verify"):
                 raise JethroError("store.verify", f"{args.store} is not a Tirzah record log")
@@ -175,20 +234,49 @@ def main(argv: list[str] | None = None) -> int:
             _print(engine.undertake(args.task_id, args.participant_id, because=args.because))
             return 0
         if args.command == "begin":
-            _print(engine.begin(args.task_id, args.participant_id, because=args.because))
+            _print(engine.begin(args.task_id, args.participant_id, because=args.because, joins=args.joins))
+            return 0
+        if args.command == "finish":
+            _print(engine.finish(args.task_id, args.participant_id, because=args.because))
+            return 0
+        if args.command == "propose":
+            _print(engine.propose_for(args.task_id, args.participant_id, because=args.because))
+            return 0
+        if args.command == "rest-on":
+            _print(engine.rest_on(args.task_id, args.reference, because=args.because, kind=args.kind))
+            return 0
+        if args.command == "changed":
+            _print(engine.reference_changed(
+                args.reference, because=args.because, evidence=args.evidence, delivery_id=args.delivery_id,
+                **_named(args),
+            ))
             return 0
         if args.command == "realise":
-            _print(engine.record_realisation(args.task_id, summary=args.summary, because=args.because))
+            _print(engine.record_realisation(
+                args.task_id, summary=args.summary, because=args.because, evidence=args.evidence,
+                execution_ids=args.execution, holds_everywhere_because=args.holds_everywhere_because, **_named(args),
+            ))
             return 0
         if args.command in {"reopen", "reconsider", "confirm"}:
-            _print(getattr(engine, args.command)(args.task_id, because=args.because, **_named(args)))
+            extra = {
+                "confirm": lambda: {"holds_everywhere_because": args.holds_everywhere_because},
+                "reopen": lambda: {"evidence": args.evidence},
+                "reconsider": lambda: {"evidence": args.evidence, "delivery_id": args.delivery_id},
+            }[args.command]()
+            _print(getattr(engine, args.command)(args.task_id, because=args.because, **extra, **_named(args)))
+            return 0
+        if args.command == "compare":
+            _print(engine.compare(args.task_ids, **_named(args)))
             return 0
         if args.command == "relate":
             blocking = True if args.blocking else None
             _print(engine.relate(args.kind, args.source, args.target, reason=args.reason, blocking=blocking))
             return 0
         if args.command == "project":
-            _print(engine.project(args.view, limit=args.limit, **_named(args)))
+            _print(engine.project(
+                args.view, limit=args.limit, outcome=args.outcome, related_to=args.related_to,
+                relationship=args.relationship, evidence=args.evidence, relies_on=args.relies_on, **_named(args),
+            ))
             return 0
         if args.command in {"navigate", "explain"}:
             _print(getattr(engine, args.command)(args.task_id, **_named(args)))

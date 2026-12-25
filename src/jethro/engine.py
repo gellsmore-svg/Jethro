@@ -9,6 +9,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
+from jethro.caller import Caller
 from jethro.errors import JethroError
 from jethro.model import (
     BASES,
@@ -19,29 +20,43 @@ from jethro.model import (
     RESPECTS,
     canonical_scope,
     check_id,
+    contextual_id,
     empty_workspace,
     new_id,
+    no_context,
     standing_id,
 )
 from jethro.navigation import card, explanation
 from jethro.projection import (
+    applies,
     blocking_dependencies,
+    compare,
+    concluded,
+    cooperating,
     cycle_through,
     evidence_ids,
+    grounds_by_episode,
     is_unconstrained,
+    notice,
     outcome_history,
     outcome_standing,
     project,
     reliance_network,
+    settled_in,
+    standings,
 )
+from jethro.refs import Ref, described
 from jethro.store import JsonStore
 
 Clock = Callable[[], str]
 
 
 class Engine:
-    def __init__(self, store: JsonStore | None = None, *, clock: Clock | None = None):
+    """``caller`` is bound by the host that opened the engine. See ``jethro.caller``."""
+
+    def __init__(self, store: JsonStore | None = None, *, clock: Clock | None = None, caller: Caller | None = None):
         self.store = store or JsonStore()
+        self.caller = caller
         self.clock = clock or _default_clock
         self._pending: dict[str, Any] | None = None
 
@@ -77,14 +92,21 @@ class Engine:
         basis: str = "stated",
         origin: str = "",
         source: str = "",
+        projected_by: str | None = None,
     ) -> dict:
+        """Record a task. ``projected_by`` is the participant whose thinking produced it.
+
+        That participant has not thereby undertaken it, and neither has anyone else.
+        """
         if basis not in BASES:
             raise JethroError("task.basis", f"basis must be one of {sorted(BASES)}")
         if not statement.strip():
             raise JethroError("task.statement", "a task needs a statement")
         workspace = self._load()
+        projected_by = self._as_participant(workspace, projected_by)
         task = self._add_task_in(
             workspace, statement, task_id=task_id, basis=basis, origin=origin, source=source,
+            projected_by=projected_by,
         )
         self._save(workspace)
         return task
@@ -127,6 +149,8 @@ class Engine:
         self._endpoint(workspace, kind, "target", target)
         if source == target:
             raise JethroError("relation.loop", "a relationship needs two ends")
+        if kind == "undertaken_by":
+            self._speaking_for(target)
         record = self._relationship(
             workspace, kind, source, target, reason, blocking=blocking, detail=detail,
             family=family, structural=structural,
@@ -144,6 +168,8 @@ class Engine:
         rel = workspace["relationships"].get(relationship_id)
         if rel is None:
             raise JethroError("relation.missing", relationship_id)
+        if rel["kind"] == "undertaken_by":
+            self._speaking_for(rel["target"])
         before = rel["status"]
         rel["status"] = "retired"
         if rel["kind"] in {"becomes_pertinent_when", "reopens_when"}:
@@ -218,15 +244,20 @@ class Engine:
         self._save(workspace)
         return record
 
-    def propose_for(self, task_id: str, participant_id: str, *, because: str) -> dict:
+    def propose_for(self, task_id: str, participant_id: str, *, because: str, proposed_by: str | None = None) -> dict:
         """Record a recommendation. This is not acceptance of responsibility."""
-        return self.relate("proposed_for", task_id, participant_id, reason=because)
+        proposed_by = self._as_participant(self._load(), proposed_by)
+        return self.relate(
+            "proposed_for", task_id, participant_id, reason=because,
+            detail={"proposed_by": proposed_by} if proposed_by else None,
+        )
 
     def undertake(self, task_id: str, participant_id: str, *, because: str) -> dict:
         self._reason(because)
         workspace = self._load()
         self._task(workspace, task_id)
         self._require(workspace, "participants", participant_id)
+        self._speaking_for(participant_id)
         proposals = [
             rel for rel in workspace["relationships"].values()
             if rel["status"] == "active" and rel["kind"] == "proposed_for"
@@ -258,6 +289,7 @@ class Engine:
     def release(self, task_id: str, participant_id: str, *, because: str) -> dict:
         self._reason(because)
         workspace = self._load()
+        self._speaking_for(participant_id)
         found = [
             rel for rel in workspace["relationships"].values()
             if rel["status"] == "active" and rel["kind"] == "undertaken_by"
@@ -282,23 +314,33 @@ class Engine:
         because: str,
         contribution: str | None = None,
         purpose: str | None = None,
+        joins: str | None = None,
     ) -> dict:
         """Record that this participant began work.
 
         Another participant's execution of the same task is a different record.
-        A proposal or an inference is not authority to begin.
+        A proposal or an inference is not authority to begin. ``joins`` names an
+        execution of this task that this one cooperates with. Without it, the
+        two are independent. After ``finish``, beginning again is a new execution.
         """
         self._reason(because)
         if contribution is not None and contribution not in CONTRIBUTIONS:
             raise JethroError("contribution.mode", f"contribution must be one of {sorted(CONTRIBUTIONS)}")
         workspace = self._load()
         self._task(workspace, task_id)
+        self._speaking_for(participant_id)
         self._require_undertaken(workspace, task_id, participant_id)
+        if joins is not None:
+            self._execution_of(workspace, task_id, joins)
         current = self._open_execution(workspace, task_id, participant_id)
         if current is not None:
             before = dict(current)
+            if joins == current["id"]:
+                raise JethroError("execution.joins", "an execution does not join itself")
             current["status"] = "in_progress"
             current["because"] = because
+            if joins:
+                current["joins"] = joins
             current["at"] = self.clock()
             if contribution:
                 current["contribution"] = contribution
@@ -315,7 +357,9 @@ class Engine:
                 "contribution": contribution,
                 "purpose": purpose,
                 "redundancy": None,
+                "joins": joins,
                 "because": because,
+                "began_at": now,
                 "at": now,
             }
             self._mark_redundancy(workspace, record)
@@ -330,6 +374,18 @@ class Engine:
 
     def resume(self, task_id: str, participant_id: str, *, because: str) -> dict:
         return self._move_execution(task_id, participant_id, because=because, expected="paused", status="in_progress")
+
+    def finish(self, task_id: str, participant_id: str, *, because: str) -> dict:
+        """Record that this participant's work on the task ended. This does not say that the outcome holds."""
+        self._reason(because)
+        workspace = self._load()
+        self._task(workspace, task_id)
+        current = self._open_execution(workspace, task_id, participant_id)
+        if current is None:
+            raise JethroError("execution.missing", f"{participant_id} has no work under way on {task_id}")
+        return self._move_execution(
+            task_id, participant_id, because=because, expected=current["status"], status="finished",
+        )
 
     def record_process_run(self, task_id: str, run: dict, *, because: str, binding_id: str | None = None) -> dict:
         """Record a process walk. Completion here is not outcome realisation."""
@@ -366,35 +422,106 @@ class Engine:
         self._save(workspace)
         return record
 
-    def record_realisation(self, task_id: str, *, summary: str, because: str) -> dict:
-        """Record that the task's outcome now holds. This call is explicit."""
+    def record_result(
+        self,
+        task_id: str,
+        *,
+        summary: str,
+        because: str,
+        execution_ids: list[str] | None = None,
+        evidence: list[str] | None = None,
+        reported_by: str | None = None,
+    ) -> dict:
+        """Record what work produced. This does not say that it suffices for anything.
+
+        ``execution_ids`` names the executions it came from: several, when an
+        outcome is shared. ``evidence`` names what supports it, wherever that
+        is held. A result never changes. A later result is another record.
+        """
         self._reason(because)
         workspace = self._load()
         self._task(workspace, task_id)
-        result_id = new_id("result")
-        result = {"id": result_id, "task_id": task_id, "summary": summary, "at": self.clock()}
-        workspace["results"][result_id] = result
-        evidence = {
-            "id": new_id("rel"),
-            "kind": "evidenced_by",
-            "family": "realisation",
-            "source": task_id,
-            "target": result_id,
-            "structural": False,
-            "blocking": False,
-            "status": "active",
-            "reason": because,
-            "detail": {"kind": "result", "establishes_outcome": True},
-            "at": result["at"],
-        }
-        workspace["relationships"][evidence["id"]] = evidence
-        realisation = self._set_outcome(workspace, task_id, "realised", because, evidence_id=result_id)
-        self._close_reconsiderations(
-            workspace, self._open_reconsiderations(workspace, task_id), "answered", because, result_id=result_id,
-        )
-        self._meet_conditions(workspace, kind="dependency_realised", ref=task_id, because=because)
+        result = self._result_in(workspace, task_id, summary, because, execution_ids, evidence, reported_by)
+        self._event(workspace, task_id, "result_recorded", because, None, result)
         self._save(workspace)
-        return dict(realisation)
+        return dict(result)
+
+    def record_sufficiency(
+        self,
+        task_id: str,
+        *,
+        result_id: str,
+        because: str,
+        scope: str | None = None,
+        participant: str | None = None,
+        intent: str | None = None,
+        circumstances: list[str] | None = None,
+        holds_everywhere_because: str | None = None,
+    ) -> dict:
+        """Judge that a recorded result suffices, in one context or in none in particular.
+
+        This answers the questions open in that same context. A question that
+        was asked in general stays open for everyone else. A question asked for
+        some other intent or participant stays open, unless
+        ``holds_everywhere_because`` says why this result settles all of them.
+        """
+        self._reason(because)
+        workspace = self._load()
+        self._task(workspace, task_id)
+        result = self._require(workspace, "results", result_id)
+        if result["task_id"] != task_id:
+            raise JethroError("result.task", f"{result_id} is not a result of {task_id}")
+        scope, context = self._sufficiency_context(
+            workspace, scope, participant, intent, circumstances, holds_everywhere_because,
+        )
+        self._suffice_in(
+            workspace, task_id, scope, context, because, result_id=result_id, everywhere=holds_everywhere_because,
+        )
+        self._meet_conditions(workspace, kind="dependency_realised", ref=task_id, because=because, within=context)
+        self._save(workspace)
+        return self._standing_in(workspace, task_id, context)
+
+    def record_realisation(
+        self,
+        task_id: str,
+        *,
+        summary: str,
+        because: str,
+        scope: str | None = None,
+        participant: str | None = None,
+        intent: str | None = None,
+        circumstances: list[str] | None = None,
+        holds_everywhere_because: str | None = None,
+        execution_ids: list[str] | None = None,
+        evidence: list[str] | None = None,
+        reported_by: str | None = None,
+    ) -> dict:
+        """Record a result and judge that it suffices: ``record_result``, then ``record_sufficiency``."""
+        self._reason(because)
+        with self.batch():
+            workspace = self._load()
+            self._task(workspace, task_id)
+            result = self._result_in(workspace, task_id, summary, because, execution_ids, evidence, reported_by)
+            return self.record_sufficiency(
+                task_id, result_id=result["id"], because=because, scope=scope, participant=participant,
+                intent=intent, circumstances=circumstances, holds_everywhere_because=holds_everywhere_because,
+            )
+
+    def _result_in(self, workspace, task_id, summary, because, execution_ids, evidence, reported_by) -> dict:
+        reported_by = self._as_participant(workspace, reported_by)
+        for execution_id in execution_ids or []:
+            self._execution_of(workspace, task_id, execution_id)
+        result = {
+            "id": new_id("result"), "task_id": task_id, "summary": summary, "reported_by": reported_by,
+            "execution_ids": list(dict.fromkeys(execution_ids or [])), "evidence": _cited(evidence),
+            "at": self.clock(),
+        }
+        workspace["results"][result["id"]] = result
+        self._relationship(
+            workspace, "evidenced_by", task_id, result["id"], because,
+            detail={"kind": "result", "establishes_outcome": False},
+        )
+        return result
 
     def add_condition(
         self,
@@ -467,12 +594,17 @@ class Engine:
         if delivery_id is not None:
             check_id(delivery_id)
         workspace = self._load()
-        if delivery_id and delivery_id in workspace["deliveries"]:
-            return list(workspace["deliveries"][delivery_id]["matched"])
+        request = {"kind": kind, "name": name, "ref": ref}
+        earlier = self._delivered(workspace, delivery_id, request)
+        if earlier is not None:
+            if "matched" not in earlier:
+                raise JethroError("delivery.conflict", f"{delivery_id} was already delivered with other content")
+            return list(earlier["matched"])
         matched = self._meet_conditions(workspace, kind=kind, because=because, name=name, ref=ref)
         if delivery_id:
             workspace["deliveries"][delivery_id] = {
                 "id": delivery_id,
+                "request": request,
                 "matched": [dict(row) for row in matched],
                 "at": self.clock(),
             }
@@ -504,19 +636,21 @@ class Engine:
         """The task's realisation: its standing in this context, its evidence and its history.
 
         ``status`` answers the context asked about. ``recorded_status`` is the
-        stored standing, which a reconsideration in another context leaves alone.
+        standing recorded for no particular context, and ``in_context`` holds
+        each one recorded for a particular context.
         """
         workspace = self._load()
         self._task(workspace, task_id)
-        row = workspace["realisations"].get(task_id) or {}
+        rows = standings(workspace, task_id)
         return {
-            **row,
+            **(rows[0] if rows else {}),
             "id": standing_id(task_id),
             "task_id": task_id,
             "status": outcome_standing(
                 workspace, task_id, participant=participant, intent=intent, circumstances=circumstances,
             ),
-            "recorded_status": row.get("status") or "open",
+            "recorded_status": rows[0]["status"] if rows else "open",
+            "in_context": [dict(row) for row in rows[1:]],
             "evidence_ids": evidence_ids(workspace, task_id),
             "history": outcome_history(workspace, task_id),
         }
@@ -546,7 +680,7 @@ class Engine:
             workspace, task_id, scope=scope, context=context, status="pertinent", because=because,
             basis="stated", evidence=evidence,
         )
-        self._reconsider_in(workspace, task_id, because, scope, context, evidence, reopened=True)
+        self._reconsider_in(workspace, {"task_id": task_id}, because, scope, context, evidence, reopened=True)
         self._save(workspace)
         return self._standing_in(workspace, task_id, context)
 
@@ -560,23 +694,132 @@ class Engine:
         intent: str | None = None,
         circumstances: list[str] | None = None,
         evidence: list[str] | None = None,
+        delivery_id: str | None = None,
     ) -> list[dict]:
         """Changed evidence makes it pertinent to ask whether a realisation still suffices.
 
         Nothing is invalidated and no task is created. The task, and every
-        realised task that relies on it through blocking relationships, gets a
-        notice that names the reason, the context and how it was reached. The
-        notices that are open for this origin and context are returned. ``via``
-        is the last part of the path; the navigation card has the whole path.
+        realised task that relies on it, gets a notice that names the reasons,
+        the evidence, the context and how it was reached. The notices that are
+        open for this origin and context are returned. ``via`` is the last part
+        of the path; the navigation card has the whole path.
+
+        Further evidence joins the open notices, whatever the wording. The same
+        wording with evidence that was already given adds nothing, and neither
+        does a repeated ``delivery_id``.
         """
         self._reason(because)
         workspace = self._load()
         scope, context = self._reconsideration_context(
             workspace, task_id, scope, participant, intent, circumstances,
         )
-        notices = self._reconsider_in(workspace, task_id, because, scope, context, evidence, reopened=False)
-        self._save(workspace)
-        return [dict(note) for note in notices]
+        return self._ask_again(workspace, {"task_id": task_id}, because, scope, context, evidence, delivery_id)
+
+    def rest_on(
+        self, task_id: str, reference: "Ref | str | dict", *, because: str, label: str = "", kind: str = "rests_on",
+    ) -> dict:
+        """Relate a task to something another component owns: an understanding, a decision, a requirement.
+
+        ``rests_on`` means that the task's outcome relies on it, at the revision
+        named. ``about`` and ``arises_from`` only relate the two. Calling this
+        again with a later revision replaces the earlier link and keeps it as history.
+        """
+        self._reason(because)
+        if kind not in {"rests_on", "about", "arises_from"}:
+            raise JethroError("relation.kind", "a task rests on, is about, or arises from a reference")
+        ref = Ref.of(reference)
+        with self.batch():
+            workspace = self._load()
+            self._task(workspace, task_id)
+            held = workspace["references"].get(ref.record_id)
+            if held is None:
+                held = {
+                    "id": ref.record_id, "owner": ref.owner, "kind": ref.kind, "identifier": ref.identifier,
+                    "revision": ref.revision, "label": label, "at": self.clock(),
+                }
+                workspace["references"][ref.record_id] = held
+                self._event(workspace, None, "reference_added", because, None, held)
+            elif label and label != held["label"]:
+                held["label"] = label
+            for rel in list(workspace["relationships"].values()):
+                if (rel["status"], rel["kind"], rel["source"], rel["target"]) == ("active", kind, task_id, held["id"]):
+                    if (rel["detail"] or {}).get("revision") == ref.revision:
+                        return rel
+                    self.retire_relationship(rel["id"], reason=because)
+            return self.relate(kind, task_id, held["id"], reason=because, detail={"revision": ref.revision})
+
+    def reference_changed(
+        self,
+        reference: "Ref | str | dict",
+        *,
+        because: str,
+        scope: str | None = None,
+        participant: str | None = None,
+        intent: str | None = None,
+        circumstances: list[str] | None = None,
+        evidence: list[str] | None = None,
+        delivery_id: str | None = None,
+    ) -> dict:
+        """Something that tasks rest on has changed where it is held. Which tasks does that touch?
+
+        The owner has judged that it changed. Whether a task's result still
+        suffices is another judgement, so every realised task that relies on it
+        gets a notice, as with ``reconsider``. ``not_realised`` lists the other
+        tasks that rest on it directly: nothing was concluded there, but the
+        reasons for doing them may have changed. A thing no task refers to is
+        not an error, and touches nothing.
+        """
+        self._reason(because)
+        ref = Ref.of(reference)
+        workspace = self._load()
+        scope, context = self._sufficiency_context(workspace, scope, participant, intent, circumstances, None)
+        held = workspace["references"].get(ref.record_id)
+        if held is None:
+            return {"reference": str(ref), "known": False, "reconsiderations": [], "not_realised": []}
+        with self.batch():
+            if ref.revision and ref.revision != held["revision"]:
+                before = dict(held)
+                held["revision"] = ref.revision
+                self._event(workspace, None, "reference_changed", because, before, held)
+            notices = self._ask_again(
+                workspace, {"reference_id": held["id"]}, because, scope, context, evidence, delivery_id,
+            )
+        direct = [step["task_id"] for step in reliance_network(workspace, held["id"]) if step["depth"] == 1]
+        return {
+            "reference": described(held)["ref"], "known": True, "reconsiderations": notices,
+            "not_realised": [task_id for task_id in direct if not concluded(workspace, task_id, context)],
+        }
+
+    def _ask_again(self, workspace, origin, because, scope, context, evidence, delivery_id) -> list[dict]:
+        request = {"origin": origin, "scope": scope, "evidence": sorted(_cited(evidence))}
+        earlier = self._delivered(workspace, delivery_id, request)
+        if earlier is not None:
+            episode = workspace["grounds"][earlier["ground_id"]]["episode"] if earlier.get("ground_id") else None
+        else:
+            episode, ground = self._reconsider_in(
+                workspace, origin, because, scope, context, evidence, reopened=False, delivery_id=delivery_id,
+            )
+            if delivery_id:
+                workspace["deliveries"][delivery_id] = {
+                    "id": delivery_id, "request": request, "ground_id": ground, "at": self.clock(),
+                }
+            if ground or delivery_id:
+                self._save(workspace)
+        by_episode = grounds_by_episode(workspace)
+        return [
+            notice(workspace, note, by_episode) for note in workspace["reconsiderations"].values()
+            if note["episode"] == episode and note["status"] == "pertinent"
+        ]
+
+    def _delivered(self, workspace, delivery_id: str | None, request: dict) -> dict | None:
+        """The earlier delivery with this id. The same id for something else is a fault, not a repeat."""
+        if delivery_id is None:
+            return None
+        check_id(delivery_id)
+        earlier = workspace["deliveries"].get(delivery_id)
+        if earlier is not None and earlier.get("request", request) != request:
+            raise JethroError("delivery.conflict", f"{delivery_id} was already delivered with other content")
+        return earlier
 
     def confirm(
         self,
@@ -587,39 +830,51 @@ class Engine:
         participant: str | None = None,
         intent: str | None = None,
         circumstances: list[str] | None = None,
+        holds_everywhere_because: str | None = None,
     ) -> dict:
-        """After reconsidering, the existing realisation still suffices.
+        """After reconsidering, the existing realisation still suffices in this context.
 
-        With no context, every open notice on the task is settled. Tasks that
-        were being reconsidered only by way of this one no longer need to be,
-        so their notices are withdrawn. A task still reached by another path
-        keeps its notice.
+        A question asked in general can be confirmed for one intent. It then
+        stays open for the others. With no context, only questions asked in
+        general are settled, unless ``holds_everywhere_because`` says why the
+        result settles the particular ones too.
+
+        Tasks that were being reconsidered only by way of this one no longer
+        need to be, so their notices are withdrawn. A task still reached by
+        another path keeps its notice.
         """
         self._reason(because)
         workspace = self._load()
         self._task(workspace, task_id)
-        everything = scope is None and participant is None and intent is None and not circumstances
-        scope, context = self._pertinence_context(
-            workspace, "*" if everything else scope, participant, intent, circumstances,
+        scope, context = self._sufficiency_context(
+            workspace, scope, participant, intent, circumstances, holds_everywhere_because,
         )
-        notices = [
-            note for note in self._open_reconsiderations(workspace, task_id)
-            if everything or note["scope"] == scope
+        open_ = self._open_reconsiderations(workspace, task_id)
+        asked = [
+            note for note in open_
+            if holds_everywhere_because or note["scope"] == scope
+            or (applies(note["context"], **context) and not settled_in(workspace, note, **context))
         ]
-        row = workspace["realisations"].get(task_id)
-        reopened = bool(row) and row["status"] == "under_reconsideration" and is_unconstrained(context)
-        if not notices and not reopened:
-            raise JethroError("reconsideration.missing", f"{task_id} is not being reconsidered in that context")
-        self._close_reconsiderations(workspace, notices, "confirmed", because)
-        if reopened:
-            self._set_outcome(workspace, task_id, "realised", because, confirmed=True)
-        else:
-            self._event(
-                workspace, task_id, "outcome_confirmed", because, None,
-                {"id": standing_id(task_id), "task_id": task_id, "status": "realised", "scope": scope},
+        rows = standings(workspace, task_id)
+        reopened = bool(rows) and rows[0]["status"] == "under_reconsideration" and is_unconstrained(context)
+        if not asked and not reopened:
+            elsewhere = ", ".join(sorted({note["scope"] for note in open_}))
+            raise JethroError(
+                "reconsideration.missing",
+                f"{task_id} is not being reconsidered in that context" + (f"; it is in: {elsewhere}" if open_ else ""),
             )
-        for episode in dict.fromkeys(note["episode"] for note in notices):
-            self._withdraw_unreached(workspace, episode, because)
+        standing = [row for row in rows if row["realised_count"] and applies(row["context"], **context)]
+        if not standing:
+            raise JethroError(
+                "outcome.not_realised", "no result was judged sufficient in that context; record_sufficiency can say so",
+            )
+        result_id = max(standing, key=lambda row: len([value for value in row["context"].values() if value]))["evidence_id"]
+        self._suffice_in(
+            workspace, task_id, scope, context, because, result_id=result_id, everywhere=holds_everywhere_because,
+            confirmed=True,
+        )
+        for episode in dict.fromkeys(note["episode"] for note in asked):
+            self._withdraw_unreached(workspace, episode, because, scope, context, bool(holds_everywhere_because))
         self._save(workspace)
         return self._standing_in(workspace, task_id, context)
 
@@ -862,11 +1117,15 @@ class Engine:
         """The navigation card. ``context`` is participant, intent, circumstances and history_limit."""
         return card(self._load(), task_id, **context)
 
+    def compare(self, task_ids: list[str], **context) -> dict:
+        """What bears on the relative priority of these tasks. It does not rank them."""
+        return compare(self._load(), task_ids, **context)
+
     def explain(self, task_id: str, **context) -> dict:
         """Why the task exists, for whom, what is happening, and what a change might affect."""
         return explanation(self._load(), task_id, **context)
 
-    def _meet_conditions(self, workspace, *, kind, because, name=None, ref=None) -> list[dict]:
+    def _meet_conditions(self, workspace, *, kind, because, name=None, ref=None, within=None) -> list[dict]:
         matched = []
         effect_status = {
             "become_pertinent": "pertinent",
@@ -885,13 +1144,15 @@ class Engine:
                 continue
             if not self._condition_relationship_active(workspace, condition["id"]):
                 continue
+            scope, context = self._pertinence_context(workspace, condition["scope"], None, None, None)
+            if within is not None and not applies(within, **context):
+                continue  # it happened for another intent or participant
             condition["occurrences"] = int(condition.get("occurrences") or 0) + 1
             if condition.get("recurring"):
                 condition["status"] = "waiting"
             else:
                 condition["status"] = "met"
             status = effect_status[condition["effect"]]
-            scope, context = self._pertinence_context(workspace, condition["scope"], None, None, None)
             self._event(
                 workspace, condition["task_id"], "condition_met", because,
                 {"condition": condition["id"]}, {"status": status, "scope": scope},
@@ -900,10 +1161,9 @@ class Engine:
                 workspace, condition["task_id"], scope=scope, context=context, status=status,
                 because=because, basis="stated",
             )
-            row = workspace["realisations"].get(condition["task_id"])
-            if condition["effect"] == "reopen" and row and row["realised_count"] and row["status"] != "superseded":
+            if condition["effect"] == "reopen" and concluded(workspace, condition["task_id"], context):
                 self._reconsider_in(
-                    workspace, condition["task_id"], because, scope, context, None, reopened=True,
+                    workspace, {"task_id": condition["task_id"]}, because, scope, context, None, reopened=True,
                 )
             matched.append(condition)
         return matched
@@ -944,6 +1204,7 @@ class Engine:
         basis: str,
         origin: str,
         source: str = "",
+        projected_by: str | None = None,
     ) -> dict:
         if basis not in BASES:
             raise JethroError("task.basis", f"basis must be one of {sorted(BASES)}")
@@ -957,7 +1218,7 @@ class Engine:
             "id": task_id,
             "statement": statement,
             "basis": basis,
-            "origin": {"note": origin, "source": source},
+            "origin": {"note": origin, "source": source, **({"projected_by": projected_by} if projected_by else {})},
             "created_at": now,
             "updated_at": now,
         }
@@ -1042,6 +1303,7 @@ class Engine:
         self._reason(because)
         workspace = self._load()
         self._task(workspace, task_id)
+        self._speaking_for(participant_id)
         current = self._open_execution(workspace, task_id, participant_id)
         if current is None or current["status"] != expected:
             raise JethroError("execution.missing", f"no {expected} execution for {participant_id}")
@@ -1063,9 +1325,10 @@ class Engine:
             if row.get("task_id") == record["task_id"] and row.get("participant_id") != record["participant_id"]
             and row.get("status") in {"in_progress", "paused"}
         ]
+        together = cooperating(workspace, record)
         others = [
             row for row in others
-            if row.get("purpose") != "intentional_repetition"
+            if row["id"] not in together and row.get("purpose") != "intentional_repetition"
             and row.get("contribution") not in {"verification", "collaborative"}
         ]
         if not others:
@@ -1073,6 +1336,29 @@ class Engine:
         record["redundancy"] = "unintentional"
         for other in others:
             other["redundancy"] = "unintentional"
+
+    def _execution_of(self, workspace: dict, task_id: str, execution_id: str) -> dict:
+        row = self._require(workspace, "executions", execution_id)
+        if row["task_id"] != task_id:
+            raise JethroError("execution.task", f"{execution_id} is not an execution of {task_id}")
+        return row
+
+    def _speaking_for(self, participant_id: str) -> None:
+        """A bound caller commits, works and reports only as itself, or for someone who allows it."""
+        if self.caller is not None and not self.caller.speaks_for(participant_id):
+            raise JethroError(
+                "authority.caller",
+                f"{self.caller.participant_id} does not speak for {participant_id}; propose the task to them instead",
+            )
+
+    def _as_participant(self, workspace: dict, participant_id: str | None) -> str | None:
+        """The participant named, or else the caller. A bound caller names only who it speaks for."""
+        if participant_id is None:
+            caller = self.caller and self.caller.participant_id
+            return caller if caller in workspace["participants"] else None
+        self._require(workspace, "participants", participant_id)
+        self._speaking_for(participant_id)
+        return participant_id
 
     def _pertinence_context(self, workspace, scope, participant, intent, circumstances):
         named = list(circumstances or [])
@@ -1149,30 +1435,83 @@ class Engine:
             raise JethroError("pertinence.degree", "degree is a qualitative phrase, not a number")
         return degree
 
-    def _set_outcome(self, workspace, task_id, status, because, *, evidence_id=None, confirmed=False) -> dict:
-        """Change the current standing. The event is the historical record of the change."""
-        row = workspace["realisations"].get(task_id)
-        before = None if row is None else {"id": row["id"], "status": row["status"]}
-        if row is None:
-            workspace["realisations"][task_id] = {
-                "id": standing_id(task_id), "task_id": task_id, "status": "open", "because": "",
-                "at": None, "evidence_id": None, "realised_count": 0,
-            }
-            row = workspace["realisations"][task_id]
+    def _set_outcome(
+        self, workspace, task_id, status, because, *, scope="*", context=None, evidence_id=None,
+        confirmed=False, everywhere=None,
+    ) -> dict:
+        """Change the current standing in one context. The event is the historical record of the change."""
+        if task_id not in workspace["realisations"]:
+            workspace["realisations"][task_id] = self._blank_standing(task_id, "*", no_context())
+        row = whole = workspace["realisations"][task_id]
+        if scope != "*":
+            record_id = contextual_id(task_id, scope)
+            if record_id not in workspace["realisations"]:
+                workspace["realisations"][record_id] = self._blank_standing(task_id, scope, context)
+                whole["contextual"].append(record_id)
+            row = workspace["realisations"][record_id]
+        before = {"id": row["id"], "status": row["status"]} if row["at"] else None
         kind = "outcome_changed"
         if confirmed:
             kind = "outcome_confirmed"
         elif status == "realised":
             kind = "outcome_realised"
+        if status == "realised" and (not confirmed or not row["realised_count"]):
             row["realised_count"] += 1
         if evidence_id:
             row["evidence_id"] = evidence_id
-        event = self._event(
-            workspace, task_id, kind, because, before,
-            {"id": row["id"], "task_id": task_id, "status": status, "evidence_id": row["evidence_id"]},
-        )
-        row.update({"status": status, "because": because, "at": event["at"]})
+        event = self._event(workspace, task_id, kind, because, before, {
+            "id": row["id"], "task_id": task_id, "status": status, "evidence_id": row["evidence_id"],
+            **({"scope": scope} if scope != "*" else {}),
+            **({"holds_everywhere_because": everywhere} if everywhere else {}),
+        })
+        row.update({"status": status, "because": because, "at": event["at"], "holds_everywhere_because": everywhere})
         return row
+
+    @staticmethod
+    def _blank_standing(task_id: str, scope: str, context: dict) -> dict:
+        return {
+            "id": contextual_id(task_id, scope), "task_id": task_id, "scope": scope, "context": context,
+            "contextual": [], "status": "open", "because": "", "at": None, "evidence_id": None,
+            "realised_count": 0, "holds_everywhere_because": None,
+        }
+
+    def _suffice_in(
+        self, workspace, task_id, scope, context, because, *, result_id, everywhere, confirmed=False,
+    ) -> dict:
+        """One result suffices in one context. Settle what was asked there, and nothing that was asked elsewhere."""
+        rows = standings(workspace, task_id)
+        if scope != "*" and rows and rows[0]["status"] == "superseded":
+            raise JethroError("outcome.superseded", f"{task_id} has been superseded")
+        # A result has one such relationship, and it is nearly always among the last recorded.
+        for rel in reversed(workspace["relationships"].values()):
+            if rel["kind"] == "evidenced_by" and rel["target"] == result_id and rel["source"] == task_id:
+                if not rel["detail"].get("establishes_outcome"):
+                    rel["detail"]["establishes_outcome"] = True
+                break
+        row = self._set_outcome(
+            workspace, task_id, "realised", because, scope=scope, context=context, evidence_id=result_id,
+            confirmed=confirmed, everywhere=everywhere,
+        )
+        how = "confirmed" if confirmed else "answered"
+        for note in self._open_reconsiderations(workspace, task_id):
+            if everywhere or note["scope"] == scope:
+                self._close_reconsiderations(workspace, [note], how, because, result_id=None if confirmed else result_id)
+            elif applies(note["context"], **context):
+                self._settle_for(workspace, note, how, because, scope, context, result_id)
+        return row
+
+    def _settle_for(self, workspace, note, how, because, scope, context, result_id=None) -> None:
+        """Answer a question for one context only. It stays open for the rest."""
+        kept = [row for row in note["settlements"] if row["scope"] != scope]
+        note["settlements"] = [*kept, {
+            "scope": scope, "context": context, "status": how, "because": because, "result_id": result_id,
+            "through_ground": grounds_by_episode(workspace)[note["episode"]][-1]["position"], "at": self.clock(),
+        }]
+        self._event(
+            workspace, note["task_id"], "reconsideration_settled_in_context", because, None,
+            {"id": note["id"], "status": how, "scope": scope, "origin_task_id": note["origin_task_id"],
+             "origin_reference_id": note["origin_reference_id"]},
+        )
 
     def _standing_in(self, workspace, task_id: str, context: dict) -> dict:
         return {
@@ -1180,52 +1519,90 @@ class Engine:
             "status": outcome_standing(workspace, task_id, **context),
         }
 
+    def _sufficiency_context(self, workspace, scope, participant, intent, circumstances, everywhere):
+        named = scope not in {None, "*"} or participant is not None or intent is not None or bool(circumstances)
+        if everywhere is not None:
+            self._reason(everywhere)
+            if named:
+                raise JethroError("scope.mismatch", "a result that holds everywhere is not recorded for one context")
+        return self._pertinence_context(workspace, scope if named else "*", participant, intent, circumstances)
+
     def _reconsideration_context(self, workspace, task_id, scope, participant, intent, circumstances):
         self._task(workspace, task_id)
-        row = workspace["realisations"].get(task_id)
-        if not row or not row["realised_count"]:
-            raise JethroError("outcome.not_realised", "reopening requires a realisation to reconsider")
-        if row["status"] == "superseded":
+        scope, context = self._sufficiency_context(workspace, scope, participant, intent, circumstances, None)
+        rows = standings(workspace, task_id)
+        if rows and rows[0]["status"] == "superseded":
             raise JethroError("outcome.superseded", f"{task_id} has been superseded")
-        if scope is None and participant is None and intent is None and not circumstances:
-            scope = "*"
-        return self._pertinence_context(workspace, scope, participant, intent, circumstances)
+        if not concluded(workspace, task_id, context):
+            raise JethroError("outcome.not_realised", "reopening requires a realisation to reconsider")
+        return scope, context
 
-    def _reconsider_in(self, workspace, task_id, because, scope, context, evidence, *, reopened) -> list[dict]:
-        """Carry the pertinence of reconsideration through the tasks that rely on this one.
+    def _reconsider_in(
+        self, workspace, origin: dict, because, scope, context, evidence, *, reopened, delivery_id=None,
+    ) -> tuple[str | None, str | None]:
+        """Carry the pertinence of reconsideration through the tasks that rely on the origin.
 
-        One origin and context share one episode while the origin's notice is
-        open. Within it a task has at most one open notice. The same reason
-        delivered again adds nothing. A new reason asks again about a task that
-        was already settled.
+        What was asked, and on what evidence, is a ground. It never changes. One
+        origin and context share one episode while any of its notices is open,
+        so a further ground joins the notices that are open, without another
+        notice, and asks again about a task that was already settled. Returns
+        the episode, and the new ground if there was anything new.
         """
+        task_id, reference_id = origin.get("task_id"), origin.get("reference_id")
+        evidence = _cited(evidence)
         notes = [
             note for note in workspace["reconsiderations"].values()
-            if note["origin_task_id"] == task_id and note["scope"] == scope
+            if note["origin_task_id"] == task_id and note["origin_reference_id"] == reference_id
+            and note["scope"] == scope
         ]
-        origin = next((note for note in notes if note["task_id"] == task_id and note["status"] == "pertinent"), None)
-        episode = origin["episode"] if origin else new_id("episode")
-        repeated = origin is not None and origin["because"] == because
-        settled = {
-            note["task_id"] for note in notes
-            if note["episode"] == episode and (repeated or note["status"] == "pertinent")
+        episode = next((note["episode"] for note in notes if note["status"] == "pertinent"), None)
+        origin_open = any(
+            note["status"] == "pertinent" and (reference_id or note["task_id"] == task_id) for note in notes
+        )
+        asked = [
+            ground for ground in workspace["grounds"].values()
+            if ground["origin_task_id"] == task_id and ground["origin_reference_id"] == reference_id
+            and ground["scope"] == scope and ground["because"] == because
+        ]
+        if reopened and task_id and is_unconstrained(context):
+            row = workspace["realisations"][task_id]
+            if row["status"] == "realised":
+                self._set_outcome(workspace, task_id, "under_reconsideration", because)
+        # Evidence that was already weighed is not news. With none to compare, the wording
+        # can only be a repeat while the question it raised is still open.
+        heard = {item for ground in asked for item in ground["evidence"]}
+        repeats = asked and set(evidence) <= heard and (
+            (origin_open and any(ground["episode"] == episode for ground in asked)) or (evidence and not reopened)
+        )
+        if repeats:
+            return episode, None
+        fresh = episode is None
+        episode = episode or new_id("episode")
+        ground = {
+            "id": new_id("gnd"), "episode": episode,
+            "position": 1 + sum(1 for row in workspace["grounds"].values() if row["episode"] == episode),
+            "origin_task_id": task_id, "origin_reference_id": reference_id, "scope": scope, "context": context,
+            "because": because, "evidence": evidence, "delivery_id": delivery_id, "at": self.clock(),
+            **({"by": self.caller.record()} if self.caller else {}),
         }
-        row = workspace["realisations"][task_id]
-        if reopened and is_unconstrained(context) and row["status"] == "realised":
-            self._set_outcome(workspace, task_id, "under_reconsideration", because)
+        workspace["grounds"][ground["id"]] = ground
+        self._event(workspace, task_id, "reconsideration_grounds_added", because, None, ground)
         noticed = {note["task_id"]: note for note in notes if note["episode"] == episode}
-        network = {step["task_id"]: step for step in reliance_network(workspace, task_id)}
+        root = task_id or reference_id
+        network = {step["task_id"]: step for step in reliance_network(workspace, root)}
         for step in network.values():
-            if step["task_id"] in settled:
+            if step["task_id"] == reference_id:
                 continue
-            standing = workspace["realisations"].get(step["task_id"])
-            if not standing or not standing["realised_count"] or standing["status"] == "superseded":
+            held = noticed.get(step["task_id"])
+            if held is not None and held["status"] == "pertinent":
+                continue
+            if not concluded(workspace, step["task_id"], context):
                 # Nothing was concluded here that could need another look. It waits as before,
                 # and a realised task beyond it still relies on the origin.
-                if origin is None and step["depth"] == 1:
+                if fresh and step["depth"] == 1:
                     self._event(
                         workspace, step["task_id"], "dependency_reconsidered", because,
-                        {"prerequisite": task_id}, {"scope": scope},
+                        {"prerequisite": root}, {"scope": scope},
                     )
                 continue
             path, relationship_ids, before = [step["task_id"]], [], step
@@ -1235,29 +1612,30 @@ class Engine:
                 path.insert(0, before["task_id"])
                 if before["task_id"] in noticed:
                     break
+            after = noticed.get(path[0]) if len(path) > 1 else None
             note = {
                 "id": new_id("rcn"),
                 "episode": episode,
-                "after_notice_id": noticed[path[0]]["id"] if len(path) > 1 else None,
+                "ground_id": ground["id"],
+                "from_ground": ground["position"],
+                "through_ground": None,
+                "after_notice_id": after["id"] if after else None,
                 "task_id": step["task_id"],
                 "origin_task_id": task_id,
+                "origin_reference_id": reference_id,
                 "scope": scope,
                 "context": context,
-                "because": because,
-                "evidence": list(evidence or []),
                 "via": path,
                 "via_relationship_ids": relationship_ids,
                 "reached_from": step["reached_from"],
+                "settlements": [],
                 "status": "pertinent",
                 "at": self.clock(),
             }
             workspace["reconsiderations"][note["id"]] = note
             noticed[step["task_id"]] = note
             self._event(workspace, step["task_id"], "reconsideration_pertinent", because, None, note)
-        return [
-            note for note in workspace["reconsiderations"].values()
-            if note["episode"] == episode and note["status"] == "pertinent"
-        ]
+        return episode, ground["id"]
 
     def _open_reconsiderations(self, workspace, task_id: str) -> list[dict]:
         return [
@@ -1266,29 +1644,44 @@ class Engine:
         ]
 
     def _close_reconsiderations(self, workspace, notices, status, because, *, result_id=None) -> None:
+        by_episode = grounds_by_episode(workspace) if notices else {}
         for note in notices:
             note["status"] = status
             note["closed_because"] = because
             note["closed_at"] = self.clock()
+            note["through_ground"] = by_episode[note["episode"]][-1]["position"]
             if result_id:
                 note["result_id"] = result_id
             self._event(
                 workspace, note["task_id"], "reconsideration_closed", because,
                 {"id": note["id"], "status": "pertinent"},
-                {"id": note["id"], "status": status, "scope": note["scope"], "origin_task_id": note["origin_task_id"]},
+                {"id": note["id"], "status": status, "scope": note["scope"], "origin_task_id": note["origin_task_id"],
+                 "origin_reference_id": note["origin_reference_id"]},
             )
 
-    def _withdraw_unreached(self, workspace, episode: str, because: str) -> None:
-        """Withdraw notices that no longer have an unsettled path from the origin."""
+    def _withdraw_unreached(self, workspace, episode: str, because: str, scope, context, everywhere: bool) -> None:
+        """Withdraw what no longer has an unsettled path from the origin, in the context just settled."""
         notes = [note for note in workspace["reconsiderations"].values() if note["episode"] == episode]
         open_notes = [note for note in notes if note["status"] == "pertinent"]
         still_open = {note["task_id"] for note in open_notes}
-        confirmed = {note["task_id"] for note in notes if note["status"] == "confirmed"} - still_open
-        origin = notes[0]["origin_task_id"]
-        reached = {step["task_id"] for step in reliance_network(workspace, origin, stop=confirmed)}
-        self._close_reconsiderations(
-            workspace, [note for note in open_notes if note["task_id"] not in reached], "withdrawn", because,
-        )
+        holds = {note["task_id"] for note in notes if note["status"] == "confirmed"} - still_open
+        whole = everywhere or notes[0]["scope"] == scope
+        if not whole:
+            latest = grounds_by_episode(workspace)[episode][-1]["position"]
+            holds |= {
+                note["task_id"] for note in open_notes for row in note["settlements"]
+                if row["status"] == "confirmed" and row["through_ground"] == latest
+                and applies(row["context"], **context)
+            }
+        origin = notes[0]["origin_task_id"] or notes[0]["origin_reference_id"]
+        reached = {step["task_id"] for step in reliance_network(workspace, origin, stop=holds)}
+        unreached = [note for note in open_notes if note["task_id"] not in reached | holds]
+        if whole:
+            self._close_reconsiderations(workspace, unreached, "withdrawn", because)
+            return
+        for note in unreached:
+            if not settled_in(workspace, note, **context):
+                self._settle_for(workspace, note, "withdrawn", because, scope, context)
 
     def _condition_relationship_active(self, workspace, condition_id: str) -> bool:
         linked = [
@@ -1332,7 +1725,6 @@ class Engine:
         collections = {
             "serves_intent": {"source": "tasks", "target": "intents"},
             "contributes_to_outcome": {"source": "tasks", "target": "outcomes"},
-            "arises_from": {"source": "tasks", "target": "circumstances"},
             "proposed_for": {"source": "tasks", "target": "participants"},
             "undertaken_by": {"source": "tasks", "target": "participants"},
             "realised_by": {"source": "tasks", "target": "definitions"},
@@ -1347,6 +1739,14 @@ class Engine:
                 self._require(workspace, "tasks", value)
             elif value not in workspace["results"] and value not in workspace["runs"]:
                 raise JethroError("record.missing", value)
+            return
+        if kind in {"rests_on", "about", "arises_from"}:
+            if role == "source":
+                self._require(workspace, "tasks", value)
+            elif kind == "arises_from" and value in workspace["circumstances"]:
+                return
+            else:
+                self._require(workspace, "references", value)
             return
         if kind in {"depends_on", "enables", "part_of", "conditional_branch", "iterates_with", "succeeds"}:
             self._require(workspace, "tasks", value)
@@ -1390,6 +1790,8 @@ class Engine:
             "before": _facet(before),
             "after": _facet(after),
         }
+        if self.caller is not None:
+            event["by"] = self.caller.record()
         workspace["events"].append(event)
         return event
 
@@ -1402,10 +1804,12 @@ class Engine:
 _FACET_VALUES = (
     "id", "task_id", "participant_id", "origin_task_id", "successor_id", "recurrence_id", "evidence_id",
     "episode", "status", "scope", "source", "target", "kind", "statement", "effect", "contribution",
-    "purpose", "condition", "prerequisite", "binding", "definition",
+    "purpose", "condition", "prerequisite", "binding", "definition", "ground_id", "origin_reference_id",
+    "holds_everywhere_because", "reported_by", "joins", "owner", "identifier", "revision",
 )
 _FACET_REFERENCES = (
     "relationship_ids", "retired_proposals", "bindings", "definitions", "path", "via", "via_relationship_ids",
+    "evidence", "execution_ids",
 )
 
 
@@ -1421,6 +1825,13 @@ def _facet(value: dict | None) -> dict | None:
     facet = {key: value[key] for key in _FACET_VALUES if key in value and not isinstance(value[key], (dict, list))}
     facet.update({key: list(value[key]) for key in _FACET_REFERENCES if value.get(key)})
     return facet
+
+
+def _cited(evidence: list[str] | None) -> list[str]:
+    """Identifiers of evidence, each once. A string is not a list of its letters."""
+    if isinstance(evidence, str) or not all(isinstance(item, str) and item.strip() for item in evidence or []):
+        raise JethroError("evidence.shape", "evidence is a list of identifiers")
+    return list(dict.fromkeys(evidence or []))
 
 
 def _default_clock() -> str:
