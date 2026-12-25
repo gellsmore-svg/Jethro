@@ -38,6 +38,8 @@ The observable result is that the same task can be retrieved in more than one pr
 
 A task keeps its identity when its wording changes, when the view that shows it changes, when its participants change, when its process binding changes, and when its current projection changes. Jethro does not store a priority or a deadline on the task. The same task may serve more than one intention and more than one participant. Showing it in several views does not duplicate it. Decomposition into parts is optional.
 
+Whether two pieces of work are one task is a judgement. The participant or component that understands them makes it, and Jethro keeps it with its reason. Wording is not evidence enough, and an open doubt is recorded as one.
+
 ## What this version does not do
 
 Jethro does not run unattended and does not schedule model calls. It does not decide that a human has accepted a recommendation. A caller may record an event, including a dated one, as the circumstance that makes a task pertinent. The date is not a property of the task.

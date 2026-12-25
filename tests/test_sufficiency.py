@@ -7,7 +7,7 @@ import pytest
 from jethro.errors import JethroError
 
 SHIP, KEEP = "intent-ship", "intent-archive"
-REALISED, AGAIN, OPEN = "realised", "under_reconsideration", "open"
+REALISED, AGAIN, OPEN, UNCERTAIN = "realised", "under_reconsideration", "open", "uncertain"
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def test_new_evidence_in_the_same_words_is_kept(two):
         name: ["finding-1", "finding-2"] for name in ("task-a", "task-b", "task-c")
     }
     note = _notes(two, "task-c")[0]
-    assert note["origin"] == "jethro:task:task-a"
+    assert note["origin"] == "jethro/task/task-a"
     assert [ground["evidence"] for ground in note["grounds"]] == [["finding-1"], ["finding-2"]]
     assert note["grounds"][0]["at"] < note["grounds"][1]["at"]
     # It accumulated in the notices that were open.
@@ -151,7 +151,7 @@ def test_a_general_question_can_be_answered_for_one_intent(two):
     two.confirm("task-a", because="Good enough to keep.", intent=KEEP)
     assert (_in(two), _in(two, intent=SHIP), _in(two, intent=KEEP)) == (AGAIN, AGAIN, REALISED)
     # What relied on it no longer needs a look for that intent, and still does for the other.
-    assert (_in(two, "task-c", intent=KEEP), _in(two, "task-c", intent=SHIP)) == (REALISED, AGAIN)
+    assert (_in(two, "task-c", intent=KEEP), _in(two, "task-c", intent=SHIP)) == (UNCERTAIN, AGAIN)
     assert two.navigate("task-b", intent=KEEP)["dependencies"][0]["met"] is True
     assert two.navigate("task-b", intent=SHIP)["dependencies"][0]["met"] is False
     assert two.navigate("task-a", intent=KEEP)["reconsiderations"][0]["applies"] is False
@@ -159,8 +159,11 @@ def test_a_general_question_can_be_answered_for_one_intent(two):
     two.reconsider("task-a", because="A general doubt.", evidence=["finding-2"])
     assert (_in(two, intent=KEEP), _in(two, "task-c", intent=KEEP)) == (AGAIN, AGAIN)
     two.confirm("task-a", because="Now settled.")
-    assert [_in(two, name, intent=intent) for name in ("task-a", "task-b", "task-c") for intent in (KEEP, SHIP)] == [
-        REALISED] * 6
+    # Keeping has a judgement of its own, which the new evidence put in question. Nobody has answered for it.
+    assert (_in(two), _in(two, intent=KEEP), _in(two, intent=SHIP)) == (REALISED, AGAIN, UNCERTAIN)
+    two.confirm("task-a", because="It is the same file.", holds_everywhere_because="There is one file.")
+    assert [_in(two, intent=intent) for intent in (KEEP, SHIP)] == [REALISED] * 2
+    assert not _notes(two, "task-c")
 
 
 def test_a_task_realised_for_one_intent_is_still_to_be_done_for_the_other(engine):
@@ -193,7 +196,7 @@ def test_a_condition_on_one_purpose_is_not_met_by_a_result_for_another(two):
 
 def test_result_evidence_and_sufficiency_are_separate_records(two):
     result = two.record_result("task-a", summary="A faster one.", because="Rewritten.", evidence=["run-77"])
-    assert _in(two, intent=SHIP) == REALISED and result["id"] not in two.realisation("task-a")["evidence_ids"]
+    assert _in(two, intent=SHIP) == UNCERTAIN and result["id"] not in two.realisation("task-a")["evidence_ids"]
     seen = {row["id"]: row for row in two.navigate("task-a")["evidence"]}
     assert seen[result["id"]]["establishes_outcome"] is False and seen[result["id"]]["evidence"] == ["run-77"]
     two.record_sufficiency("task-a", result_id=result["id"], because="Fast enough.", intent=SHIP)
@@ -227,6 +230,8 @@ def test_random_decisions_never_settle_an_unrelated_question(two):
 
     chance = random.Random(9)
     asked: dict[str, set] = {SHIP: set(), KEEP: set()}
+    judged: set[str] = set()
+    everywhere = False
     for step in range(200):
         intent = chance.choice([SHIP, KEEP])
         action = chance.choice(["ask", "confirm", "realise", "general", "everywhere"])
@@ -235,17 +240,21 @@ def test_random_decisions_never_settle_an_unrelated_question(two):
             asked[intent].add(step)
         elif action == "confirm" and asked[intent]:
             two.confirm("task-a", because="r", intent=intent)
+            judged.add(intent)
             asked[intent].clear()
         elif action == "realise":
             two.record_realisation("task-a", summary="s", because="r", intent=intent)
+            judged.add(intent)
             asked[intent].clear()
         elif action == "general":
             two.record_realisation("task-a", summary="s", because="r")
+            everywhere = False
         elif action == "everywhere" and chance.random() < 0.2:
             two.record_realisation("task-a", summary="s", because="r", holds_everywhere_because="One thing.")
-            asked = {SHIP: set(), KEEP: set()}
+            asked, everywhere = {SHIP: set(), KEEP: set()}, True
         for one in (SHIP, KEEP):
-            assert _in(two, intent=one) == (AGAIN if asked[one] else REALISED)
+            assert _in(two, intent=one) == (
+                AGAIN if asked[one] else REALISED if one in judged or everywhere else UNCERTAIN)
             held = [note for note in _notes(two) if note["scope"] == one]
             assert [set(note["evidence"]) for note in held] == ([{f"finding-{n}" for n in asked[one]}] if asked[one] else [])
         assert _in(two) == REALISED

@@ -150,15 +150,17 @@ def test_one_context_can_reconsider_what_another_still_relies_on(engine):
                   circumstances=["circumstance-audit"])
     ship = {"intent": "intent-ship", "circumstances": ["circumstance-audit"]}
     assert _standings(engine, "task-a", "task-b", **ship) == [AGAIN, AGAIN]
-    for other in ({}, {"intent": "intent-ship"}, {"intent": "intent-archive"}, {"participant": "participant-ada"}):
+    for other in ({}, {"participant": "participant-ada"}):
         assert _standings(engine, "task-a", "task-b", **other) == [REALISED, REALISED]
+    for other in ({"intent": "intent-ship"}, {"intent": "intent-archive"}):  # no question is open, and none was judged
+        assert _standings(engine, "task-a", "task-b", **other) == ["uncertain", "uncertain"]
     assert engine.navigate("task-b")["dependencies"][0]["met"] is True
     assert engine.navigate("task-b", **ship)["dependencies"][0]["met"] is False
     assert engine.navigate("task-b")["reconsiderations"][0]["applies"] is False
     assert not engine.project("reconsideration", intent="intent-archive")["items"]
     assert len(engine.project("reconsideration", **ship)["items"]) == 2
     engine.confirm("task-a", because="It is good enough.", **ship)
-    assert _standings(engine, "task-a", "task-b", **ship) == [REALISED, REALISED]
+    assert _standings(engine, "task-a", "task-b", **ship) == [REALISED, "uncertain"]
 
 
 def test_only_reliance_carries_it(engine):

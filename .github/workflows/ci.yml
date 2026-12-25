@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      # The suppliers are public repositories. No token of any kind is used.
+      - name: Fetch the locked suppliers
+        run: python scripts/suppliers.py
+      - name: Install Jethro as a consumer would, with the tools
+        run: python -m pip install . "pytest>=8" "ruff==0.15.21"
+      - name: The installed package works without a checkout of any supplier
+        run: cd "$RUNNER_TEMP" && jethro contract > /dev/null && jethro init && jethro task add "Draft the note." --id task-note > /dev/null && jethro look-up jethro/task/task-note
+      - name: Lint
+        run: ruff check .
+      # -ra lists every skipped test. The run fails if any test that needs a supplier was skipped.
+      - name: Test, with every supplier at its locked revision
+        run: |
+          PYTHONPATH=src python -m pytest -q -ra | tee result.txt
+          ! grep -qE "[0-9]+ skipped" result.txt
+        shell: bash

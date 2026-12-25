@@ -1,0 +1,316 @@
+{
+ "python": "3.12.3",
+ "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+ "workspaces": [
+  {
+   "store": "json",
+   "tasks": 1000,
+   "records": 11721,
+   "relationships": 4665,
+   "events": 3028,
+   "bulk_write_s": 0.43,
+   "authoritative_bytes": 3155944,
+   "bytes_per_task": 3156,
+   "single_write": {
+    "median_ms": 1.62,
+    "max_ms": 3.49,
+    "calls": 20
+   },
+   "open_and_load_s": 0.26,
+   "navigate": {
+    "median_ms": 14.42,
+    "max_ms": 80.25,
+    "calls": 20
+   },
+   "traverse": {
+    "median_ms": 0.8,
+    "max_ms": 0.94,
+    "calls": 20
+   },
+   "participant_projection": {
+    "median_ms": 33.76,
+    "max_ms": 84.43,
+    "calls": 3
+   },
+   "whole_projection_first_page": {
+    "median_ms": 20.55,
+    "max_ms": 20.64,
+    "calls": 3
+   },
+   "intent_projection": {
+    "median_ms": 18.15,
+    "max_ms": 59.25,
+    "calls": 3
+   },
+   "refresh_after_another_writer": {
+    "median_ms": 0.12,
+    "max_ms": 0.34,
+    "calls": 20
+   },
+   "reconsideration": {
+    "tasks_reached": 26,
+    "s": 0.008,
+    "bytes": 26824,
+    "confirm_and_withdraw_s": 0.006
+   }
+  },
+  {
+   "store": "tirzah",
+   "tasks": 1000,
+   "records": 11721,
+   "relationships": 4665,
+   "events": 3028,
+   "bulk_write_s": 2.94,
+   "authoritative_bytes": 11739318,
+   "bytes_per_task": 11739,
+   "single_write": {
+    "median_ms": 4.12,
+    "max_ms": 6.07,
+    "calls": 20
+   },
+   "open_and_load_s": 0.431,
+   "navigate": {
+    "median_ms": 15.6,
+    "max_ms": 128.22,
+    "calls": 20
+   },
+   "traverse": {
+    "median_ms": 1.68,
+    "max_ms": 1.82,
+    "calls": 20
+   },
+   "participant_projection": {
+    "median_ms": 35.02,
+    "max_ms": 37.47,
+    "calls": 3
+   },
+   "whole_projection_first_page": {
+    "median_ms": 20.69,
+    "max_ms": 71.17,
+    "calls": 3
+   },
+   "intent_projection": {
+    "median_ms": 18.22,
+    "max_ms": 18.48,
+    "calls": 3
+   },
+   "refresh_after_another_writer": {
+    "median_ms": 0.31,
+    "max_ms": 0.62,
+    "calls": 20
+   },
+   "affected_from_index": {
+    "median_ms": 0.17,
+    "max_ms": 0.36,
+    "calls": 20
+   },
+   "index_bytes": 26813680,
+   "one_record_from_index": {
+    "median_ms": 0.14,
+    "max_ms": 0.2,
+    "calls": 20
+   },
+   "one_task_history_from_index": {
+    "median_ms": 0.32,
+    "max_ms": 0.45,
+    "calls": 20
+   },
+   "traverse_from_index": {
+    "median_ms": 0.12,
+    "max_ms": 0.25,
+    "calls": 20
+   },
+   "verify_by_replay_s": 1.86,
+   "index_rebuild_s": 1.58,
+   "read_an_earlier_workspace_s": 0.26,
+   "reconsideration": {
+    "tasks_reached": 26,
+    "s": 0.026,
+    "bytes": 83014,
+    "confirm_and_withdraw_s": 0.021
+   }
+  },
+  {
+   "store": "json",
+   "tasks": 3000,
+   "records": 35046,
+   "relationships": 13990,
+   "events": 9028,
+   "bulk_write_s": 2.07,
+   "authoritative_bytes": 9497663,
+   "bytes_per_task": 3166,
+   "single_write": {
+    "median_ms": 1.83,
+    "max_ms": 2.26,
+    "calls": 20
+   },
+   "open_and_load_s": 1.077,
+   "navigate": {
+    "median_ms": 55.48,
+    "max_ms": 287.04,
+    "calls": 20
+   },
+   "traverse": {
+    "median_ms": 4.84,
+    "max_ms": 5.07,
+    "calls": 20
+   },
+   "participant_projection": {
+    "median_ms": 113.67,
+    "max_ms": 114.77,
+    "calls": 3
+   },
+   "whole_projection_first_page": {
+    "median_ms": 59.41,
+    "max_ms": 251.44,
+    "calls": 3
+   },
+   "intent_projection": {
+    "median_ms": 50.35,
+    "max_ms": 237.53,
+    "calls": 3
+   },
+   "refresh_after_another_writer": {
+    "median_ms": 0.13,
+    "max_ms": 0.16,
+    "calls": 20
+   },
+   "reconsideration": {
+    "tasks_reached": 26,
+    "s": 0.016,
+    "bytes": 26824,
+    "confirm_and_withdraw_s": 0.008
+   }
+  },
+  {
+   "store": "tirzah",
+   "tasks": 3000,
+   "records": 35046,
+   "relationships": 13990,
+   "events": 9028,
+   "bulk_write_s": 10.72,
+   "authoritative_bytes": 35291625,
+   "bytes_per_task": 11764,
+   "single_write": {
+    "median_ms": 3.69,
+    "max_ms": 5.18,
+    "calls": 20
+   },
+   "open_and_load_s": 1.844,
+   "navigate": {
+    "median_ms": 55.97,
+    "max_ms": 461.53,
+    "calls": 20
+   },
+   "traverse": {
+    "median_ms": 5.39,
+    "max_ms": 5.75,
+    "calls": 20
+   },
+   "participant_projection": {
+    "median_ms": 113.88,
+    "max_ms": 310.05,
+    "calls": 3
+   },
+   "whole_projection_first_page": {
+    "median_ms": 58.68,
+    "max_ms": 261.88,
+    "calls": 3
+   },
+   "intent_projection": {
+    "median_ms": 52.13,
+    "max_ms": 245.55,
+    "calls": 3
+   },
+   "refresh_after_another_writer": {
+    "median_ms": 0.39,
+    "max_ms": 0.63,
+    "calls": 20
+   },
+   "affected_from_index": {
+    "median_ms": 0.16,
+    "max_ms": 0.37,
+    "calls": 20
+   },
+   "index_bytes": 72350208,
+   "one_record_from_index": {
+    "median_ms": 0.14,
+    "max_ms": 0.28,
+    "calls": 20
+   },
+   "one_task_history_from_index": {
+    "median_ms": 0.33,
+    "max_ms": 0.45,
+    "calls": 20
+   },
+   "traverse_from_index": {
+    "median_ms": 0.12,
+    "max_ms": 0.25,
+    "calls": 20
+   },
+   "verify_by_replay_s": 6.54,
+   "index_rebuild_s": 5.93,
+   "read_an_earlier_workspace_s": 0.95,
+   "reconsideration": {
+    "tasks_reached": 26,
+    "s": 0.036,
+    "bytes": 83014,
+    "confirm_and_withdraw_s": 0.022
+   }
+  }
+ ],
+ "repeated_change": [
+  {
+   "store": "json",
+   "quarters": [
+    {
+     "cycles": 100,
+     "bytes_per_cycle": 5889,
+     "ms_per_cycle": 5.25
+    },
+    {
+     "cycles": 200,
+     "bytes_per_cycle": 5896,
+     "ms_per_cycle": 6.33
+    },
+    {
+     "cycles": 300,
+     "bytes_per_cycle": 5896,
+     "ms_per_cycle": 6.28
+    },
+    {
+     "cycles": 400,
+     "bytes_per_cycle": 5896,
+     "ms_per_cycle": 6.99
+    }
+   ],
+   "authoritative_bytes": 2359426
+  },
+  {
+   "store": "tirzah",
+   "quarters": [
+    {
+     "cycles": 100,
+     "bytes_per_cycle": 15778,
+     "ms_per_cycle": 13.66
+    },
+    {
+     "cycles": 200,
+     "bytes_per_cycle": 15811,
+     "ms_per_cycle": 14.6
+    },
+    {
+     "cycles": 300,
+     "bytes_per_cycle": 15815,
+     "ms_per_cycle": 15.96
+    },
+    {
+     "cycles": 400,
+     "bytes_per_cycle": 15815,
+     "ms_per_cycle": 17.44
+    }
+   ],
+   "authoritative_bytes": 6328606
+  }
+ ]
+}

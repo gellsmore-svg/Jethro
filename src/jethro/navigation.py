@@ -25,7 +25,7 @@ from jethro.projection import (
     standing_of,
     standings,
 )
-from jethro.refs import Ref, described, task_ref
+from jethro.refs import described, own_ref, ref_of
 
 HISTORY_LIMIT = 100
 
@@ -199,7 +199,8 @@ def card(
         "schema": "jethro.navigation.v2",
         "task": {
             "id": task["id"],
-            "ref": task_ref(task["id"]),
+            "ref": own_ref(workspace, "task", task["id"]),
+            "revision": task["revision"],
             "statement": task["statement"],
             "basis": task["basis"],
             "origin": task["origin"],
@@ -352,15 +353,21 @@ def _process(workspace: dict, rel: dict) -> dict:
 
 
 def _reference(workspace: dict, rel: dict) -> dict:
-    """Something another component owns. ``changed_since`` is its revision now, if that is not the one relied on."""
-    held = described(workspace["references"][rel["target"]])
-    relied_on = (rel.get("detail") or {}).get("revision")
+    """Something another component owns. ``changed_since`` is its revision now, if that is not the one relied on.
+
+    When the order of its revisions is not known, ``changed_since`` is the one
+    reported last, and ``order_known`` says that it may not be the current one.
+    """
+    held, detail = workspace["references"][rel["target"]], rel.get("detail") or {}
+    relied_on = detail.get("revision")
     return {
-        **held,
-        "ref": str(Ref(held["owner"], held["kind"], held["identifier"], relied_on)),
+        **described(held),
+        "ref": str(ref_of(held, relied_on)),
         "relationship": rel["kind"],
         "revision": relied_on,
         "changed_since": held["revision"] if held["revision"] != relied_on else None,
+        "aspects": list(detail.get("aspects") or []),
+        "within": detail.get("within"),
         "reason": rel["reason"],
     }
 

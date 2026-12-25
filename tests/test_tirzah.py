@@ -90,6 +90,8 @@ def _lifecycle(engine) -> None:
     engine.rest_on("task-b", "abigail:belief:b-1@1", because="It assumes this.")
     engine.reference_changed("abigail:belief:b-1@2", because="Corrected.", evidence=["finding-1"], delivery_id="delivery-2")
     engine.rest_on("task-b", "abigail:belief:b-1@2", because="Read again.")
+    engine.state_instance("jethro", "ws-1", because="So that others can name it.")
+    engine.take_up("abigail:mind-1", [], after=None, through={"revision": 2})
     engine.record_realisation("task-b", summary="Refiled.", because="Good for the file.", intent="intent-file",
                               execution_ids=[first["id"], second["id"]], evidence=["finding-1"])
 
@@ -106,7 +108,9 @@ def test_the_whole_lifecycle_reads_back_the_same_from_both_stores(tmp_path, monk
 
     held = []
     for store in (JsonStore(tmp_path / "w.json"), TirzahStore(tmp_path / "log")):
-        monkeypatch.setattr("jethro.engine.new_id", deterministic())
+        make = deterministic()
+        for module in ("engine", "propagation"):
+            monkeypatch.setattr(f"jethro.{module}.new_id", make)
         engine = Engine(store, clock=Clock())
         _lifecycle(engine)
         held.append(engine.store.load())
@@ -432,7 +436,7 @@ def test_a_file_is_not_opened_as_an_empty_workspace(tmp_path):
     with pytest.raises(JethroError) as raised:
         TirzahStore(path)
     assert raised.value.code == "tirzah.snapshot"
-    assert model.SCHEMA == "jethro.workspace.v4"
+    assert model.SCHEMA == "jethro.workspace.v5"
 
 
 def test_tirzah_follows_reliance_exactly_as_jethro_does(tmp_path):

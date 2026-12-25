@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jethro"
-version = "0.4.0"
+version = "0.5.0"
 description = "Relational task projection and coordination for independently acting human and digital participants."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -18,7 +18,8 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
 ]
-dependencies = []
+# The shared reference contract. It has no dependencies of its own.
+dependencies = ["keturah @ git+https://github.com/gellsmore-svg/keturah@592f12d1bfb6bae902ecc6a200be25cd526e6734"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
@@ -36,3 +37,14 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["integration: requires the pinned supplier revisions in suppliers.lock.json"]
+
+[tool.ruff]
+line-length = 130
+
+[tool.ruff.lint]
+# Pinned, so that a new version of the tool does not change what is checked.
+select = ["E4", "E7", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# Some test modules set their marker or skip before they import a supplier.
+"tests/*" = ["E402"]

@@ -117,8 +117,26 @@ _CAPABILITIES = (
         "Report that something tasks rest on, such as an understanding, a decision or a requirement, has changed where it is held. The tasks it touches are returned. This invalidates nothing.",
         {"type": "object", "properties": {
             "reference": {"type": "string"}, "because": {"type": "string"}, "intent": {"type": "string"},
-            "evidence": _STRINGS, "delivery_id": {"type": "string"},
+            "evidence": _STRINGS, "delivery_id": {"type": "string"}, "aspects": _STRINGS, "follows": _STRINGS,
         }, "required": ["reference", "because"]},
         ["task", "reconsideration"],
+    ),
+    (
+        "identify_task",
+        "Say whether some work is an existing task, matters in another context, or is a task of its own. Without that judgement, tasks that share recorded facts are returned and nothing is recorded.",
+        {"type": "object", "properties": {
+            "statement": {"type": "string"}, "because": {"type": "string"}, "identity": {"type": "string"},
+            "task_id": {"type": "string"}, "participant": {"type": "string"}, "intent": {"type": "string"},
+            "delivery_id": {"type": "string"},
+        }, "required": ["statement", "because"]},
+        ["task", "identity"],
+    ),
+    (
+        "take_up_changes",
+        "Apply a run of another component's changes once, and remember in the same save how far it was read.",
+        {"type": "object", "properties": {
+            "source": {"type": "string"}, "changes": {"type": "array", "items": _OBJECT}, "after": {}, "through": {},
+        }, "required": ["source", "changes", "after", "through"]},
+        ["task", "recovery"],
     ),
 )

@@ -104,13 +104,14 @@ def test_a_real_0_3_workspace_opens_in_place_and_keeps_everything(tmp_path, kind
         (path / "records.jsonl").write_bytes((fixtures / "log-0.3.records.jsonl").read_bytes())
     engine = Engine(open_store(path))
     before = engine.store.load()
-    assert before["schema"] == "jethro.workspace.v4"
+    assert before["schema"] == "jethro.workspace.v5"
     written = set(re.findall(r"event-[0-9a-f]{16}", next(fixtures.glob(f"{'workspace' if kind == 'json' else 'log'}-0.3*")).read_text()))
     assert {event["id"] for event in before["events"]} == written and len(written) == 34
     assert before["revision"] == open_store(path).load()["revision"]
     ship, keep = {"intent": "intent-ship"}, {"intent": "intent-archive"}
     # 0.3 closed the shipping question with a result for the archive. That is kept as it was, and pointed out.
-    assert engine.realisation("task-a", **ship)["status"] == "realised"
+    # Whether the archive's result suffices for shipping was never said, and 0.5 does not say it either.
+    assert engine.realisation("task-a", **ship)["status"] == "uncertain"
     assert {(row["task_id"], row["scope"]) for row in settled_elsewhere(before)} == {
         ("task-a", "intent-ship"), ("task-a", "intent-archive"),
     }
@@ -121,7 +122,7 @@ def test_a_real_0_3_workspace_opens_in_place_and_keeps_everything(tmp_path, kind
     assert {row["task_id"]: row["evidence"] for row in again} == {
         "task-a": ["finding-2"], "task-b": ["finding-1", "finding-2"], "task-c": ["finding-1", "finding-2"],
     }
-    assert engine.realisation("task-a", **keep)["status"] == "realised"
+    assert engine.realisation("task-a", **keep)["status"] == "uncertain"
     engine.confirm("task-b", because="It holds.")
     fresh = Engine(open_store(path))
     after = fresh.store.load()
@@ -139,3 +140,66 @@ def test_a_real_0_3_workspace_opens_in_place_and_keeps_everything(tmp_path, kind
         assert [item["task_id"] for item in fresh.store.affected("tasks", "task-a")["items"]] == ["task-b", "task-c"]
         assert fresh.store.affected("tasks", "task-a")["items"][1]["reached_from"] == ["task-b"]
         assert fresh.store.load_at(before["revision"]) == before
+
+
+@pytest.mark.parametrize("kind", ["json", "tirzah"])
+def test_a_real_0_4_workspace_opens_in_place_and_says_what_it_does_not_know(tmp_path, kind):
+    """The fixtures were written by Jethro 0.4.0, whose replayed notice had moved the known revision."""
+    from pathlib import Path
+
+    from jethro.engine import Engine
+    from jethro.migration import open_store, sufficiency_uncertain
+
+    fixtures = Path(__file__).parent / "fixtures"
+    if kind == "json":
+        path = tmp_path / "w.json"
+        path.write_bytes((fixtures / "workspace-0.4.json").read_bytes())
+    else:
+        pytest.importorskip("tirzah.record_log")
+        path = tmp_path / "log"
+        path.mkdir()
+        (path / "records.jsonl").write_bytes((fixtures / "log-0.4.records.jsonl").read_bytes())
+    engine = Engine(open_store(path))
+    before = engine.store.load()
+    ship = {"intent": "intent-ship"}
+
+    # 0.4 took a general result as sufficient for every intent. That was never said.
+    assert sufficiency_uncertain(before) == [
+        {"task_id": "task-downstream", "intents": ["intent-ship"]},
+    ]
+    assert engine.realisation("task-ship-only", **ship)["status"] == "realised"
+    assert engine.realisation("task-general", **ship)["status"] == "realised"
+    # The four revisions are kept. Nobody had stated their order, so none is called current with certainty.
+    held = engine.look_up("abigail:memory:u-1")
+    assert {row["revision"] for row in held["revisions"]} == {"1", "2", "3", "7"}
+    assert held["ref"] == "abigail/memory/u-1" and not held["record"]["order_known"]
+    assert held["record"]["could_be"] == ["1", "2", "3", "7"]
+    # Those who know complete it: whose memory it is, and that its revisions are counted.
+    engine.state_instance("abigail", "mind-1", because="One mind used this workspace.")
+    assert engine.state_history("abigail:mind-1/memory/u-1", ["1", "2", "3", "7"], because="Its history.")["revision"] == "7"
+    # What was delivered once is still known to have been delivered.
+    again = engine.reference_changed("abigail:memory:u-1@3", because="Corrected again.", delivery_id="d3")
+    assert again["what"] == "repeated" and again["current"]["revision"] == "7"
+    # Every wording can still be read, by its number.
+    assert [engine.task_at("task-general", number)["statement"] for number in (1, 2, 3)] == [
+        "Do general.", "Check the figures.", "Check every figure."]
+    engine.confirm("task-everywhere", because="Counted again.")
+    after = Engine(open_store(path)).store.load()
+    assert after == engine.store.load()
+    assert after["events"][:len(before["events"])] == before["events"]
+    for name in ("tasks", "results", "executions", "grounds", "runs"):
+        assert {key: after[name][key] for key in before[name]} == before[name]
+    if kind == "tirzah":
+        assert Engine(open_store(path)).store.verify()["matches"]
+
+
+def test_a_copy_reports_what_nobody_has_judged(tmp_path):
+    from pathlib import Path
+
+    from jethro.migration import import_workspace
+    from jethro.store import JsonStore
+
+    source = Path(__file__).parent / "fixtures" / "workspace-0.4.json"
+    told = import_workspace(source, JsonStore(tmp_path / "w.json"))
+    assert {"task-downstream"} <= {row["task_id"] for row in told["sufficiency_uncertain"]}
+    assert "task-everywhere" not in {row["task_id"] for row in told["sufficiency_uncertain"]}

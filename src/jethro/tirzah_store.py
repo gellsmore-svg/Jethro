@@ -35,7 +35,7 @@ MAPPING = 1
 STATE = "record_state"
 ROOT = "workspace"
 RELIES = "relies_on"
-IMMUTABLE = ("events", "results", "runs", "grounds", "archives")
+IMMUTABLE = ("events", "results", "runs", "grounds", "known_revisions", "archives")
 
 # field -> (predicate, collection the field names). Contextual scopes are not
 # listed: they qualify a record and are read from it.
@@ -47,6 +47,7 @@ REFERENCES: dict[str, dict[str, tuple[str, str]]] = {
         "origin_task_id": ("ground_about", "tasks"),
         "origin_reference_id": ("ground_about", "references"),
     },
+    "known_revisions": {"reference_id": ("revision_of", "references")},
     "runs": {"task_id": ("run_of", "tasks"), "binding_id": ("run_under", "relationships")},
     "archives": {"task_id": ("archive_of", "tasks")},
     "events": {"task_id": ("concerns", "tasks")},
@@ -169,7 +170,12 @@ class TirzahStore(TrackedStore):
         return {"total": page.total, "complete": page.complete, "items": items}
 
     def affected(self, collection: str, record_id: str, *, limit: int = 1000) -> dict[str, Any]:
-        """The tasks whose outcomes rely on this task or reference, nearest first, from the index."""
+        """The tasks whose outcomes rely on this task or reference, nearest first, from the index.
+
+        This is what a change could reach. It does not look at the aspects,
+        the revision or the context that a reliance is narrowed to, and
+        ``Engine.reconsider`` and ``reference_changed`` do.
+        """
         start = _entity(collection, record_id)
         with self._reading() as present:
             if not present or self.log.get_entity(self.instance, start) is None:
