@@ -1,12 +1,12 @@
 # Architecture
 
-Jethro 0.3.0 is a Python library and a command-line interface. It has no runtime dependencies. Deborah, Tirzah and Keturah are optional imports. Jethro uses their public contracts at the revisions in `suppliers.lock.json`. It does not modify Abigail, and it does not integrate into Abigail's runtime.
+Jethro 0.4.0 is a Python library and a command-line interface. It has no runtime dependencies. Deborah, Tirzah and Keturah are optional imports. Jethro uses their public contracts at the revisions in `suppliers.lock.json`. It does not modify Abigail, and it does not integrate into Abigail's runtime.
 
 The normative split with SCL, Abigail, Deborah, Hoglah and Tirzah is in [responsibility-boundary.md](responsibility-boundary.md).
 
 ## Workspace
 
-One workspace is schema `jethro.workspace.v3`. The collections are tasks, participants, intents, outcomes, circumstances, results, relationships, pertinences, executions, realisations, conditions, definitions, runs, recurrences, deliveries, dissonances, reconsiderations, archives and events.
+One workspace is schema `jethro.workspace.v4`. The collections are tasks, participants, intents, outcomes, circumstances, references, results, relationships, pertinences, executions, realisations, conditions, definitions, runs, recurrences, deliveries, dissonances, reconsiderations, grounds, archives and events.
 
 A task and its realisation are different records with different identities. The realisation holds the current standing and names its latest evidence. Its history is the events and results that refer to it, so no record contains a copy of the records before it. An event names records by identity, with their state and wording at that point.
 
@@ -28,6 +28,8 @@ Process structure is not dependency. `conditional_branch` and `iterates_with` re
 
 A blocking cycle is stored and reported, and it is not deleted. The path and the relationship ids stay on a dissonance record with status `unresolved`. Retiring an edge in the path marks that dissonance `retired_edge`. An inactive edge, an `iterates_with` link, a `conditional_branch`, and a non-blocking `enables` are not treated as deadlocks.
 
+`rests_on` records that a task's outcome relies on something another component owns, such as an understanding, a decision or a requirement. `about` and `arises_from` relate the two without reliance. The thing is named by a reference and is never copied. See [reconsideration.md](reconsideration.md).
+
 The other kinds are purpose (`serves_intent`, `contributes_to_outcome`, `arises_from`), commitment (`proposed_for`, `undertaken_by`), contribution (`contributes_as`), realisation (`realised_by`, `evidenced_by`), pertinence (`becomes_pertinent_when`, `reopens_when`), succession (`succeeds`) and recurrence (`instance_of`).
 
 ## Pertinence
@@ -46,7 +48,33 @@ Pertinence, commitment, execution and outcome standing stay separate. A task can
 
 Two participants can execute one task without creating a second task identity. Each open execution belongs to one participant. A second open execution is recorded as unintentional redundancy unless its purpose is intentional repetition or its contribution is verification or collaborative work. A shared commitment is two undertakings, and a recommendation to several participants is not a shared commitment.
 
+`begin(joins=...)` says that one execution cooperates with another, and cooperation is not redundancy. Without it, executions are independent. `finish` ends one participant's execution and says nothing about the outcome. A result can name several executions, so a shared outcome is one result.
+
+### Who did what
+
+Six facts about people are kept apart:
+
+| Fact | Where |
+|---|---|
+| whose thinking produced the task | `projected_by` on the task's origin |
+| for whom it is pertinent | the participant in an assessment's context |
+| who suggested it, and to whom | `proposed_for`, with `proposed_by` |
+| who took it on, and who worked | `undertaken_by`, and one execution for each participant |
+| who reported a result | `reported_by` on the result |
+| who actually called | `by` on every event |
+
+The last is known only when the host opens the engine with a `Caller`: a participant, and how the host established that. A bound caller commits, works and reports as itself, or for a participant who allows it, and otherwise raises `authority.caller`. No operation takes a caller as an argument. An engine opened without a caller records no `by`, and accepts the participants it is given, as before. Jethro does not authenticate anyone.
+
 `record_process_run` stores the walk and an `evidenced_by` link with `establishes_outcome` false. It does not set realisation. `record_realisation` is the explicit statement that the outcome holds.
+
+Four records answer four questions:
+
+- **What was done?** An execution or a process run.
+- **What did it produce, and what supports that?** A result, with its evidence. `record_result` writes one alone.
+- **Is it enough, and for what?** A standing for one context, which names the result. `record_sufficiency` writes it. `record_realisation` writes the result and the standing together.
+- **Is more work pertinent?** An assessment, which none of the others changes.
+
+A standing recorded for no particular context answers every context, unless a more specific question is open. A standing recorded for one intent says nothing about another, and the task remains to be done there.
 
 Reopening a task keeps the earlier realisation and makes the current standing subject to reconsideration. The task is actionable again. The historical evidence remains. A successor task and a recurring instance are new identities. `succeed` does not mark the earlier task superseded. `supersede` is explicit.
 
@@ -56,17 +84,23 @@ An unnecessary prerequisite does not release a depender. A prerequisite that is 
 
 Changed evidence makes it pertinent to ask whether a realisation still suffices. It does not show that the realisation is invalid.
 
-`reconsider` raises that question for a task and for every realised task whose outcome relies on it, however far away. `reopen` does the same and also makes the task pertinent again. Only the reopened task's recorded standing changes, and only when no context is given. Every other task gets a notice, and its standing is computed from the notices that apply.
+`reconsider` raises that question for a task and for every realised task whose outcome relies on it, however far away. `reference_changed` raises it for everything that rests on a changed reference. `reopen` does the same as `reconsider` and also makes the task pertinent again. Only the reopened task's recorded standing changes, and only when no context is given. Every other task gets a notice, and its standing is computed from the notices that apply.
 
 A reconsideration belongs to a participant, an intent, circumstances, or none of these. The same realisation can suffice in one context while it is reconsidered in another.
 
 Reliance follows active blocking relationships, from prerequisite to dependent. A non-blocking `enables` does not carry it. A blocking relationship whose detail has `reliance: order_only` makes the dependent wait and does not carry reconsideration, because the dependent's outcome does not use the prerequisite's. A dependent that was never realised has nothing to reconsider, and a realised task beyond it is still reached.
 
-A notice names its reason, evidence, context, origin and the way it was reached. A task has at most one open notice for one origin and context, whichever of several paths lead to it, so cycles and diamonds end. The same reason delivered again adds nothing. A different reason asks again.
+What was asked, by whom and on what evidence is a ground, and a ground never changes. A notice refers to its grounds, and names its context, its origin and the way it was reached. A task has at most one open notice for one origin and context, whichever of several paths lead to it, so cycles and diamonds end. Further evidence joins the open notices as another ground, even in the same words. It adds no other notice, except on a task that had already been settled. The same words with evidence that was already given add nothing. The same words with no evidence are a repeat only while the question is open. Where that matters, give a `delivery_id`: it is applied once, and reusing it for something else raises `delivery.conflict`.
+
+A decision settles the question asked in the same context:
+
+- A result for one intent leaves the questions asked for other intents open.
+- A question asked in general can be settled for one intent. It stays open for the rest, and the notice records the settlement.
+- A decision with no context settles only questions asked in general. To settle the particular ones too, `holds_everywhere_because` has to say why the result applies to all of them.
 
 A notice closes in one of three ways:
 
-- `answered` — the task was realised again. Tasks that rely on it keep their notices, because the result they relied on has been replaced.
+- `answered` — a new result was judged sufficient in that context. Tasks that rely on it keep their notices, because the result they relied on has been replaced.
 - `confirmed` — `confirm` records that the existing realisation still suffices.
 - `withdrawn` — every path from the origin now passes through a confirmed task, or the task was superseded.
 
@@ -96,6 +130,6 @@ Retiring an event condition stops its later effect and keeps the historical reco
 
 ## Public surface
 
-Callers that should not import internals use `Engine`, `JethroError`, `jethro.projection.v2`, `jethro.navigation.v2`, `jethro.explanation.v1`, and `jethro contract` (`jethro.public.v2`). See [navigation.md](navigation.md).
+Callers that should not import internals use `Engine`, `JethroError`, `jethro.projection.v2`, `jethro.navigation.v2`, `jethro.explanation.v1`, and `jethro contract` (`jethro.public.v3`). `jethro.call` is the same surface as JSON. See [navigation.md](navigation.md).
 
 Abigail's later integration boundary is this public surface, described in [integration.md](integration.md). Abigail may supply an inferred task and an event. Jethro assigns no authority from that input. This version does not call Abigail.

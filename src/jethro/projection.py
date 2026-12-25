@@ -387,8 +387,10 @@ def grounds_of(note: dict[str, Any], by_episode: dict[str, list[dict[str, Any]]]
 def notice(workspace, note, by_episode: dict[str, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
     """A notice with the reasons and evidence it refers to. The latest 100 are listed and all are counted."""
     grounds = grounds_of(note, grounds_by_episode(workspace) if by_episode is None else by_episode)
+    origin = note["origin_reference_id"]
     return {
         **note,
+        "origin": described(workspace["references"][origin])["ref"] if origin else task_ref(note["origin_task_id"]),
         "because": _joined(list(dict.fromkeys(ground["because"] for ground in grounds))),
         "evidence": list(dict.fromkeys(item for ground in grounds for item in ground["evidence"])),
         "grounds": [

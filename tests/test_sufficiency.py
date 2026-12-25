@@ -46,6 +46,7 @@ def test_new_evidence_in_the_same_words_is_kept(two):
         name: ["finding-1", "finding-2"] for name in ("task-a", "task-b", "task-c")
     }
     note = _notes(two, "task-c")[0]
+    assert note["origin"] == "jethro:task:task-a"
     assert [ground["evidence"] for ground in note["grounds"]] == [["finding-1"], ["finding-2"]]
     assert note["grounds"][0]["at"] < note["grounds"][1]["at"]
     # It accumulated in the notices that were open.

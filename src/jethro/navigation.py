@@ -25,7 +25,7 @@ from jethro.projection import (
     standing_of,
     standings,
 )
-from jethro.refs import described, task_ref
+from jethro.refs import Ref, described, task_ref
 
 HISTORY_LIMIT = 100
 
@@ -357,6 +357,7 @@ def _reference(workspace: dict, rel: dict) -> dict:
     relied_on = (rel.get("detail") or {}).get("revision")
     return {
         **held,
+        "ref": str(Ref(held["owner"], held["kind"], held["identifier"], relied_on)),
         "relationship": rel["kind"],
         "revision": relied_on,
         "changed_since": held["revision"] if held["revision"] != relied_on else None,

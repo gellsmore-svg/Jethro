@@ -4,7 +4,15 @@ There is no graphical interface in this version. A future navigator, including M
 
 A projection (`jethro.projection.v2`) is a view. The request can name a participant, an intent and circumstances. Each item is `jethro.projected-task.v2`: the task id, the current statement, the basis, the reasons the task is in the view, the distinction flags, pertinence for that context, standing, and an actionability report. The id is the task. The item is not a second record.
 
-Views include `pertinent`, `proposed`, `undertaken`, `intent`, `shared`, `involved`, `actionable`, `attention`, `ready`, `in_progress`, `waiting`, `deferred`, `reconsideration`, `unnecessary`, `superseded` and `recent`.
+Each item also has:
+
+- `aspects` — what is true of the task in this context, each with its reasons: pertinent, potentially pertinent, deferred, pertinence disputed, suggested, undertaken, actionable, in progress, blocked, realised, requires reconsideration, no longer pertinent. Several usually hold together.
+- `by_intent` — for each intent the task serves or was assessed for: pertinence, degree, reasons, and whether the outcome holds there.
+- `factors` — what bears on its relative priority, such as degree, consequence, who waits for it, and what blocks it. Each names the record it comes from. There is no score and no order. `Engine.compare` puts the factors of several tasks side by side and says where they differ.
+
+A view can be narrowed by `outcome`, `related_to`, `relationship`, `evidence` and `relies_on`, separately or together. `narrowed_by` repeats what was asked, and `total` counts the tasks before `limit`.
+
+Views include `all`, `pertinent`, `proposed`, `undertaken`, `intent`, `shared`, `involved`, `actionable`, `attention`, `ready`, `in_progress`, `waiting`, `blocked`, `realised`, `deferred`, `reconsideration`, `unnecessary`, `superseded` and `recent`.
 
 `shared` means at least two participants have undertaken the task. `involved` also includes recommendations. `attention` is what needs a participant now. An intent view does not inherit pertinence that belongs only to another intent.
 
@@ -24,8 +32,11 @@ A card (`jethro.navigation.v2`) is one task. `jethro contract` lists the fields.
 - `actionability` — actionable, waiting, and because
 - `history` — the latest events for this task, oldest first; `history_total` counts them all
 - `historical_outcomes` — the latest changes of outcome standing, including earlier realisations; `historical_outcomes_total` counts them all
+- `sufficiency` — for each context with a conclusion: the result it rests on, and `holds_everywhere_because` where that was said
+- `references` — things other components own, with the revision relied on and `changed_since` when a later one was reported
+- `aspects`, `by_intent`, `factors` — as in a projection
 - `realisation` — the realisation record, with its own identity
-- `reconsiderations` — open notices, each with its reason, evidence, origin, whole path and context, and `applies` for the context asked about
+- `reconsiderations` — open notices, each with its grounds, origin, whole path, context and the settlements made for narrower contexts, and `applies` for the context asked about
 - `affects` — tasks whose outcomes rely on this one, with how far away each is and through which tasks
 - `succession` — predecessors, successors, recurrence, and whether it is reopened
 - `conditions` — event conditions and whether they are waiting, met, retired or cancelled
@@ -37,7 +48,7 @@ An explanation (`jethro.explanation.v1`) answers a participant's questions about
 
 Cards, explanations and projections all take a participant, an intent and circumstances. A card holds the latest 100 history entries unless `history_limit` says otherwise. `Engine.history` pages the rest.
 
-`jethro navigate TASK` prints a card and `jethro explain TASK` prints an explanation. `jethro project VIEW` prints a projection. The CLI can also record a participant, an intent, pertinence, an undertaking, a start, a realisation, a reopening, a reconsideration, a confirmation and a relationship. `jethro demo` prints the collaborative introduction.
+`jethro navigate TASK` prints a card and `jethro explain TASK` prints an explanation. `jethro project VIEW` prints a projection. The CLI can also record a participant, an intent, pertinence, an undertaking, a start, a realisation, a reopening, a reconsideration, a confirmation, a recommendation, a reference, a changed reference and a relationship. `jethro call OPERATION JSON` runs any operation of the contract. `--as PARTICIPANT` says who is running the command. `jethro demo` prints the collaborative introduction.
 
 `examples/collaboration-sample.json` is one run of that demonstration. Relationship and event ids in the sample are allocated per run. The task ids are stable. Treat the sample as a shape, and re-run `jethro demo` for a live workspace.
 

@@ -106,6 +106,7 @@ def test_abigail_can_do_everything_it_needs(store):
     assert abigail.ok("reference_changed", **changed) == touched and store.load()["revision"] == revision
     why = abigail.ok("explain", task_id="task-reply", intent="intent-publish")
     assert why["being_reconsidered"][0]["because"] == "The source was withdrawn."
+    assert why["being_reconsidered"][0]["origin"] == "abigail:memory:claim-8@2"
     assert why["being_reconsidered"][0]["path"][1:] == ["task-check", "task-reply"]
     abigail.ok("confirm", task_id="task-check", because="The second method did not use it.", intent="intent-publish")
     assert abigail.ok("realisation", task_id="task-reply", intent="intent-publish")["status"] == "realised"
@@ -115,7 +116,7 @@ def test_abigail_can_do_everything_it_needs(store):
     assert {event["by"]["participant_id"] for event in history} == {MIND}
     card = abigail.ok("navigate", task_id="task-check", **mine)
     links = {row["relationship"]: row["ref"] for row in card["references"]}
-    assert links == {"arises_from": question, "rests_on": "abigail:memory:claim-8@2"}
+    assert links == {"arises_from": question, "rests_on": "abigail:memory:claim-8@1"}
     assert card["task"]["ref"] == "jethro:task:task-check"
     assert Ref.of(links["arises_from"]).identifier == "agenda:cbo:17"
     done = next(row for row in card["evidence"] if row["establishes_outcome"])

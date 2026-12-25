@@ -53,11 +53,12 @@ def test_a_changed_understanding_reaches_the_work_that_rests_on_it(held):
     seen = held.explain("task-b")["being_reconsidered"][0]
     reference_id = held.navigate("task-a")["references"][0]["reference_id"]
     assert seen["path"] == [reference_id, "task-a", "task-b"]
-    assert seen["evidence"] == ["ed:survey:s-4@1"]
+    assert seen["evidence"] == ["ed:survey:s-4@1"] and seen["origin"] == f"{BELIEF}@2"
     text = held.project("reconsideration")["items"][1]["reasons"][0]["text"]
     assert f"relies on {BELIEF}@2, which changed: Most readers do not know it." in text
     rests = held.explain("task-a")["rests_on"][0]
-    assert (rests["revision"], rests["changed_since"], rests["label"]) == ("1", "2", "Readers know it.")
+    assert (rests["ref"], rests["revision"], rests["changed_since"]) == (f"{BELIEF}@1", "1", "2")
+    assert rests["label"] == "Readers know it."
     assert held.realisation("task-c")["status"] == "realised"
     # Read against the new understanding, it still holds.
     held.confirm("task-a", because="It explains the term anyway.")
