@@ -80,16 +80,26 @@ def main(argv: list[str] | None = None) -> int:
 
     rest_on = sub.add_parser("rest-on", help="relate a task to something another component owns")
     rest_on.add_argument("task_id")
-    rest_on.add_argument("reference", help="owner:kind:identifier@revision")
+    rest_on.add_argument("reference", help="authority[:instance]/kind/identifier[@revision]")
     rest_on.add_argument("--because", required=True)
     rest_on.add_argument("--kind", default="rests_on", choices=["rests_on", "about", "arises_from"])
 
     changed = sub.add_parser("changed", help="something tasks rest on has changed; print the tasks it touches")
-    changed.add_argument("reference", help="owner:kind:identifier@revision")
+    changed.add_argument("reference", help="authority[:instance]/kind/identifier[@revision]")
     changed.add_argument("--because", required=True)
     changed.add_argument("--evidence", action="append", default=[], help="repeat for several")
     changed.add_argument("--delivery-id")
+    changed.add_argument("--follows", action="append", default=[], help="the revision that this one came after")
+    changed.add_argument("--counted", action="store_true", help="its revisions are whole numbers counting up")
     _context(changed)
+
+    look_up = sub.add_parser("look-up", help="print what this workspace holds under a reference")
+    look_up.add_argument("reference", help="authority[:instance]/kind/identifier[@revision]")
+
+    candidates = sub.add_parser("candidates", help="print the tasks that share something recorded with a piece of work")
+    candidates.add_argument("statement")
+    candidates.add_argument("--participant")
+    candidates.add_argument("--intent")
 
     realise = sub.add_parser("realise", help="record an explicit outcome")
     realise.add_argument("task_id")
@@ -248,8 +258,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "changed":
             _print(engine.reference_changed(
                 args.reference, because=args.because, evidence=args.evidence, delivery_id=args.delivery_id,
-                **_named(args),
+                follows=args.follows or None, counted=args.counted, **_named(args),
             ))
+            return 0
+        if args.command == "look-up":
+            _print(engine.look_up(args.reference))
+            return 0
+        if args.command == "candidates":
+            _print(engine.task_candidates(args.statement, participant=args.participant, intent=args.intent))
             return 0
         if args.command == "realise":
             _print(engine.record_realisation(

@@ -6,11 +6,11 @@ It is not a task list, a workflow engine, a calendar, or a job queue. A recommen
 
 The name recalls Jethro's advice in Exodus 18: distribute the work, and do not make one person the only judge of every case.
 
-This repository is usable on its own. It can later sit in the Abigail suite. It does not import Abigail, and this version does not integrate into Abigail's runtime. Deborah pull request 27 and Tirzah pull requests 94 and 97 are merged. This version also needs the Tirzah branch `feat/reach-and-changes`.
+This repository is usable on its own. It can later sit in the Abigail suite. It does not import Abigail, and this version does not integrate into Abigail's runtime. Every supplier revision it is tested with is on its own `main` branch.
 
 ## Install
 
-Python 3.11 or newer. There are no runtime dependencies.
+Python 3.11 or newer. The one runtime dependency is Keturah, for the reference contract that the suite shares.
 
 ```bash
 python3 -m venv .venv
@@ -18,7 +18,7 @@ python3 -m venv .venv
 pip install -e ".[dev]"
 ```
 
-Deborah, Tirzah and Keturah are optional at runtime. `python3 scripts/suppliers.py` fetches them into `.deps/`. Point `PYTHONPATH` at the revisions in `suppliers.lock.json` when you want those adapters.
+Deborah and Tirzah are optional at runtime. `python3 scripts/suppliers.py` fetches them into `.deps/`. Point `PYTHONPATH` at the revisions in `suppliers.lock.json` when you want those adapters.
 
 ```bash
 export PYTHONPATH="/path/to/Deborah/src:/path/to/Tirzah/src:/path/to/Keturah/src"
@@ -26,7 +26,7 @@ pytest
 jethro demo
 ```
 
-`pytest -m 'not integration'` runs the standalone suite. The integration tests import the pinned revisions. A missing or different checkout fails those tests. It is not reported as a skip. `JETHRO_DEBORAH`, `JETHRO_TIRZAH` and `JETHRO_KETURAH` can point at checkouts of those revisions.
+`pytest -m 'not integration'` runs the standalone suite. The integration tests import the pinned revisions. GitHub Actions runs everything on Python 3.11 and 3.12. A missing or different checkout fails those tests. It is not reported as a skip. `JETHRO_DEBORAH`, `JETHRO_TIRZAH` and `JETHRO_KETURAH` can point at checkouts of those revisions.
 
 ## Quickstart
 
@@ -63,10 +63,10 @@ The library entry is `jethro.Engine`. Errors are `jethro.JethroError` with a sta
 - `docs/architecture.md` — workspace, relationships, pertinence, projection
 - `docs/deborah-limitations.md` — what Jethro reads from Deborah, including an export that carries control
 - `docs/persistence.md` — the two stores, why Tirzah's record log was chosen, and moving from 0.2
-- `docs/integration.md` — what Abigail and Noah can rely on
+- `docs/integration.md` — what Abigail and Noah can rely on, and how a consumer recovers after an interruption
 - `docs/reconsideration.md` — how a change elsewhere reaches tasks
-- `docs/report-0.4.md` — what 0.4 did, measured results, limits and open questions; `docs/report-0.3.md` is the one before
-- `benchmarks/run.py` — measures both stores; `benchmarks/results-0.4.0.json` is one run
+- `docs/report-0.5.md` — what 0.5 did, measured results, limits and open questions; earlier reports are beside it
+- `benchmarks/run.py` — measures both stores; `benchmarks/results-0.5.0.json` is one run
 - `suppliers.lock.json` — the Deborah, Tirzah and Keturah revisions the integration tests import
 - `docs/navigation.md` — cards and projections for a future navigator
 - `examples/shape-specification.cairn.md` — the process the demonstration binds

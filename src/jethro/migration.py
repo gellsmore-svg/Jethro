@@ -12,6 +12,7 @@ from typing import Any
 
 from jethro.errors import JethroError
 from jethro.model import contextual_id, empty_workspace, migrate_workspace, new_id
+from jethro.projection import _Index, unjudged_intents
 from jethro.store import COLLECTIONS, JsonStore, TrackedStore
 
 _ADMIN = "jethro-host"
@@ -66,6 +67,7 @@ def import_workspace(source: str | Path, destination: TrackedStore, *, clock=Non
         "revision": found["revision"],
         "recovered": recovered,
         "settled_elsewhere": settled_elsewhere(found),
+        "sufficiency_uncertain": sufficiency_uncertain(found),
         "counts": {name: len(found[name]) for name in (*COLLECTIONS, "events") if found[name]},
     }
 
@@ -83,6 +85,18 @@ def settled_elsewhere(workspace: dict[str, Any]) -> list[dict[str, str]]:
         and contextual_id(note["task_id"], note["scope"]) not in workspace["realisations"]
         and not (workspace["realisations"].get(note["task_id"]) or {}).get("holds_everywhere_because")
     ]
+
+
+def sufficiency_uncertain(workspace: dict[str, Any]) -> list[dict[str, Any]]:
+    """Tasks whose result was judged sufficient in general, with the intents nobody has judged it for.
+
+    0.4 took such a result as sufficient for every intent. One call of
+    ``record_sufficiency`` with ``intents`` or ``holds_everywhere_because``
+    says so where that is right.
+    """
+    index = _Index(workspace)
+    found = ((task_id, unjudged_intents(workspace, task_id, index)) for task_id in sorted(workspace["tasks"]))
+    return [{"task_id": task_id, "intents": intents} for task_id, intents in found if intents]
 
 
 def _is_snapshot(path: Path) -> bool:

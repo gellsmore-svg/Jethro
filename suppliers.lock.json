@@ -8,13 +8,13 @@
     },
     "tirzah": {
       "repository": "https://github.com/gellsmore-svg/tirzah.git",
-      "revision": "62f98dd17608bfa624c7281d8c50f34898357b87",
-      "note": "Branch feat/reach-and-changes, two commits on main. Main already holds pull requests 94 and 97. Pull request 95 is not used."
+      "revision": "f061df927f58f19011dfa754b8ab70bb2b0b7d30",
+      "note": "Merge of pull request 98 on main. Pull request 95 is not used."
     },
     "keturah": {
       "repository": "https://github.com/gellsmore-svg/Keturah.git",
-      "revision": "5ccecc39c7fe5d367a8d7372d4c6603f321abe13",
-      "note": "Discovery manifest only. The Keturah repository is not modified."
+      "revision": "592f12d1bfb6bae902ecc6a200be25cd526e6734",
+      "note": "Merge of pull request 24 on main. Supplies the shared reference contract, which the runtime needs."
     },
     "scl": {
       "repository": "https://github.com/gellsmore-svg/SCL.git",

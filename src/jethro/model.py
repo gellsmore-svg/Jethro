@@ -12,8 +12,8 @@ import re
 import uuid
 from typing import Any
 
-SCHEMA = "jethro.workspace.v4"
-EARLIER_SCHEMAS = ("jethro.workspace.v1", "jethro.workspace.v2", "jethro.workspace.v3")
+SCHEMA = "jethro.workspace.v5"
+EARLIER_SCHEMAS = ("jethro.workspace.v1", "jethro.workspace.v2", "jethro.workspace.v3", "jethro.workspace.v4")
 ACCEPTED_SCHEMAS = {SCHEMA, *EARLIER_SCHEMAS}
 
 # Identifiers stay inside the token Tirzah's experimental consumer accepts,
@@ -44,6 +44,10 @@ RELATION_KINDS: dict[str, tuple[str, bool, bool]] = {
     # To something another component owns. The outcome relies on it, or merely concerns it.
     "rests_on": ("reliance", False, False),
     "about": ("reference", False, False),
+    # Whether two tasks are one. Only a judgement says so, and never their wording.
+    "may_be_same_as": ("identity", False, False),
+    "same_as": ("identity", False, False),
+    "distinct_from": ("identity", False, False),
 }
 
 # Abigail's accepted qualitative pertinence dimensions. Values are phrases.
@@ -56,7 +60,8 @@ RESPECTS = (
     "discriminating_potential",
 )
 CONTRIBUTIONS = ("complementary", "collaborative", "verification", "delegated", "process")
-OUTCOME_STANDINGS = ("open", "realised", "under_reconsideration", "superseded")
+# ``uncertain``: a result was judged sufficient, and nobody has said whether that holds for this intent.
+OUTCOME_STANDINGS = ("open", "realised", "uncertain", "under_reconsideration", "superseded")
 
 # Whether a dependent's outcome relies on the prerequisite's outcome, or only
 # waits for it to happen first. Unstated means the outcome is relied on.
@@ -91,6 +96,9 @@ def empty_workspace() -> dict[str, Any]:
         "reconsiderations": {},
         "grounds": {},
         "references": {},
+        "known_revisions": {},
+        "instances": {},
+        "feeds": {},
         "archives": {},
         "events": [],
     }
@@ -146,7 +154,7 @@ def canonical_scope(context: dict[str, Any]) -> str:
 
 
 def migrate_workspace(data: dict[str, Any]) -> dict[str, Any]:
-    """Read a 0.1, 0.2 or 0.3 workspace. A current workspace is returned as it is.
+    """Read a workspace of any earlier version. A current workspace is returned as it is.
 
     0.1 and 0.2 kept a growing history inside each realisation and execution.
     That record is moved, unchanged, into ``archives``, and the current record
@@ -159,8 +167,10 @@ def migrate_workspace(data: dict[str, Any]) -> dict[str, Any]:
     data["revision"] = int(data["revision"] or 0)
     if data["schema"] == SCHEMA:
         return data
+    if data["schema"] == EARLIER_SCHEMAS[3]:
+        return _from_v4(data)
     if data["schema"] == EARLIER_SCHEMAS[2]:
-        return _from_v3(data)
+        return _from_v4(_from_v3(data))
     if data["schema"] == EARLIER_SCHEMAS[0]:
         executions = {}
         for key, record in data["executions"].items():
@@ -190,7 +200,7 @@ def migrate_workspace(data: dict[str, Any]) -> dict[str, Any]:
             "evidence_id": evidence[-1] if evidence else None,
             "realised_count": realised or int(row.get("status") == "realised"),
         }
-    return _from_v3(data)
+    return _from_v4(_from_v3(data))
 
 
 def _from_v3(data: dict[str, Any]) -> dict[str, Any]:
@@ -227,6 +237,60 @@ def _from_v3(data: dict[str, Any]) -> dict[str, Any]:
     for note in data["reconsiderations"].values():
         if note["status"] != "pertinent" and note["through_ground"] is None:
             note["through_ground"] = len(episodes[note["episode"]])
+    return data
+
+
+def _from_v4(data: dict[str, Any]) -> dict[str, Any]:
+    """0.4 kept one revision for each reference, moved by whichever notification came last.
+
+    Every revision that its events, links and grounds mention becomes a known
+    revision. Their order was never stated, so where there are several the
+    current one is marked as not known. Nothing guesses it, and
+    ``Engine.state_history`` can say it.
+    """
+    from jethro.refs import RevisionOrder, read_ref
+
+    revised: dict[str, int] = {}
+    seen: dict[str, dict[str, dict]] = {}
+    for event in data["events"]:
+        after = event.get("after") or {}
+        if event["kind"] == "statement_revised":
+            revised[event["task_id"]] = revised.get(event["task_id"], 0) + 1
+        elif event["kind"] == "reference_changed" and after.get("revision"):
+            seen.setdefault(after["id"], {}).setdefault(after["revision"], {
+                "basis": "reported", "because": event["reason"], "at": event["at"]})
+    for task_id, task in data["tasks"].items():
+        task.setdefault("revision", 1 + revised.get(task_id, 0))
+    for record_id, record in data["references"].items():
+        if "owner" not in record:
+            continue
+        ref = read_ref({key: record[key] for key in ("owner", "kind", "identifier", "revision")})
+        held: dict[str, dict] = {}
+        for rel in sorted(data["relationships"].values(), key=lambda row: (row["at"] or "", row["id"])):
+            relied_on = (rel.get("detail") or {}).get("revision") if rel["target"] == record_id else None
+            if relied_on and relied_on not in held:
+                held[relied_on] = {"basis": "relied_on", "because": rel["reason"], "at": rel["at"]}
+        held.update(seen.get(record_id, {}))
+        if ref.revision and ref.revision not in held:
+            held[ref.revision] = {"basis": "relied_on", "because": "Held by 0.4.", "at": record["at"]}
+        rows = sorted(held.items(), key=lambda item: item[1]["at"] or "")
+        for position, (revision, row) in enumerate(rows, start=1):
+            row_id = _derived_id("rev", f"{record_id}-{position}")
+            data["known_revisions"][row_id] = {
+                "id": row_id, "reference_id": record_id, "position": position, "revision": revision, "order": [],
+                "evidence": [], "delivery_id": None, **row,
+            }
+        data["references"][record_id] = record = {
+            "id": record_id, "authority": ref.authority, "instance": ref.instance, "kind": ref.kind,
+            "identifier": ref.identifier, "counted": False, "gone": False,
+            "label": record.get("label") or "", "at": record["at"],
+        }
+        record.update(RevisionOrder(record, data["known_revisions"].values()).standing())
+    for note in data["reconsiderations"].values():
+        note.setdefault("not_for", [])
+        for row in note["settlements"]:
+            row.setdefault("only", None)
+            row.setdefault("holds_everywhere_because", None)
     data["schema"] = SCHEMA
     return data
 

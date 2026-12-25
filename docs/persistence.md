@@ -4,7 +4,7 @@ Jethro has two stores. They hold the same workspace and behave the same through 
 
 | | `JsonStore` | `TirzahStore` |
 |---|---|---|
-| Needs | nothing | the Tirzah revision in `suppliers.lock.json` |
+| Needs | nothing further | the Tirzah revision in `suppliers.lock.json` |
 | Authoritative file | one append-only journal | Tirzah's append-only `records.jsonl` |
 | Index | none; the journal is read into memory | derived `index.sqlite`, rebuilt from the log |
 | Earlier states | events only | any earlier workspace revision |
@@ -59,7 +59,16 @@ One operation, or one `Engine.batch`, is one Tirzah transaction and one line in 
 
 `TirzahStore` reads these from the index: `record`, `revisions`, `related`, `affected`, `task_history` and `load_at`. All but the last work without loading the workspace. `revisions`, `related` and `task_history` take `limit` and `offset`.
 
-`Engine` works on a workspace in memory. It reads the whole workspace when it opens. After another program writes, it reads only what that program wrote. The [report](report-0.4.md) has the measured cost.
+`Engine` works on a workspace in memory. It reads the whole workspace when it opens. After another program writes, it reads only what that program wrote. The [report](report-0.5.md) has the measured cost.
+
+## Moving from 0.4
+
+Open the workspace with 0.5. It is read and saved as described for 0.3 below, and 0.4 refuses it afterwards. No event, result or ground is altered.
+
+- **A result judged sufficient in general** no longer answers for each intent. `jethro migrate` lists those tasks and intents under `sufficiency_uncertain`, and the `uncertain` view shows them. Call `record_sufficiency` or `confirm` with `intents` or `holds_everywhere_because` where the result suffices.
+- **References** are written in the shared form. The old form, `owner:kind:identifier@revision`, is still read. It could not name a mind or workspace, so `state_instance` completes the references of one authority, once somebody says which one was meant.
+- **Revisions.** 0.4 could take a replayed notice as current. Every revision it saw is kept, and none is presented as certainly current until `state_history`, `follows` or `counted` gives the order.
+- **Repeated evidence.** A ground that 0.4 opened because the same evidence came in other words stays open as it was.
 
 ## Moving from 0.3
 

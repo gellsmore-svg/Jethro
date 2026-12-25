@@ -2,31 +2,36 @@
 
 This is what Abigail, and later Noah, can rely on. Neither is integrated in this version. Jethro does not import them, call a model or run on its own.
 
-`jethro contract` prints the machine-readable form, `jethro.public.v3`. Within that version, fields may be added and are not removed or given another meaning.
+`jethro contract` prints the machine-readable form, `jethro.public.v4`. Within that version, fields may be added and are not removed or given another meaning.
 
 ## Abigail
 
-Abigail decides what is pertinent and why. Jethro records what Abigail says, and relates it to what others have said.
+Abigail decides what is pertinent, what a change means and which task is meant. Jethro records what Abigail says, and relates it to what others have said.
 
 | Abigail needs to | `Engine` | What it records |
 |---|---|---|
 | discover relevant tasks | `project(view, participant, intent, circumstances)` | nothing |
-| establish a task from emerging information | `add_task(basis="inferred")`, `relate`, `set_pertinence`, together in `batch` | a task that nobody has undertaken |
-| recommend a task to a person | `propose_for` | a recommendation, never the person's commitment |
+| find tasks that may be the one it has in mind | `task_candidates` | nothing |
+| say which task it means, or establish one | `establish_task(identity=...)`, `settle_identity` | the judgement and its reason; a new task that nobody has undertaken |
+| recommend a task to a person | `propose_for`, or `establish_task(identity="proposes")` | a recommendation, never the person's commitment |
 | undertake a task | `undertake`, `begin`, `pause`, `resume`, `release` | Abigail's own commitment and execution |
-| record evidence and execution | `record_process_run`, `record_realisation` | a run is evidence; only `record_realisation` says the outcome holds |
+| record what was done and produced | `record_process_run`, `record_result` | evidence; neither says that it is enough |
+| say for what a result is enough | `record_sufficiency`, `record_realisation` | a judgement for the intents named |
 | reconsider after changed knowledge | `reconsider`, `reopen`, `confirm` | a contextual question, and its answer |
+| relate a task to its own records | `rest_on` | a reference, never a copy |
+| pass on what changed in its own store | `take_up`, `feed`, `unapplied`, `reconcile` | each change once, and how far it was read |
 | react to an event once | `add_condition`, `apply_event(delivery_id=...)` | one effect, however often it is delivered |
-| relate a task to its own records | `rest_on`, `reference_changed` | a reference, never a copy |
-| record a result apart from its sufficiency | `record_result`, `record_sufficiency` | what was produced; for what it is enough |
+| follow what changed in Jethro | `changes(after=...)` | nothing |
+| open a reference | `look_up` | nothing |
 | navigate | `navigate`, `explain`, `traverse`, `history` | nothing |
 
 ```python
-with engine.batch():
-    engine.add_task("Check the data.", task_id="task-check", basis="inferred", origin="A reviewer's question.")
-    engine.relate("serves_intent", "task-check", "intent-publish", reason="Publishing needs sound data.")
-    engine.set_pertinence("task-check", intent="intent-publish", status="pertinent", because="The reply is due.")
-    engine.propose_for("task-check", "participant-ada", because="Ada knows the data.")
+made = engine.establish_task(
+    "Check the data.", because="A reviewer asked.", intent="intent-publish", participant="participant-ada",
+    arises_from="abigail:mind-3f9a21c4/question/q-17@3", delivery_id="mind-3f9a21c4-q-17-3",
+)
+if made["status"] == "undecided":
+    ...  # look at made["candidates"], judge, and call again with an identity
 ```
 
 What the caller must do:
@@ -35,6 +40,7 @@ What the caller must do:
 - **Give a reason** for every change. Jethro refuses an empty one.
 - **Name the context.** An assessment or a reconsideration without a participant, intent or circumstances applies everywhere.
 - **Handle `store.conflict`** by repeating the operation. Do not save an old copy.
+- **Do not derive a task's id from its wording.** Keep the id that `establish_task` returns. An id made from words gives a reworded task a second identity, and gives two tasks with the same words one.
 - **Cite, do not copy.** `evidence` on an assessment or a reconsideration takes identifiers of Abigail's or Ed's records.
 
 Errors are `JethroError` with a stable `code`. A malformed identifier raises `ValueError`.
@@ -43,10 +49,44 @@ One `Engine` belongs to one thread. Several programs may each open a `TirzahStor
 
 A program that does not hold an `Engine` uses `jethro.call(engine, operation, arguments)`, which takes and returns JSON. `tests/test_service.py` runs Abigail's whole side of the contract through it.
 
+### References
+
+Every reference has the form `authority[:instance]/kind/identifier[@revision]`, the contract `keturah.reference.v1`. Name the mind as the instance: the same identifier in two minds is two things. A reference that leaves the instance out is matched with neither, and `may_be` lists what it could mean.
+
+### Changes and recovery
+
+Abigail commits to its own store first. An interruption can always come before Jethro hears of it, and nothing locks both stores. This is safe:
+
+1. Ask `feed(source)` how far Jethro has read. That is the position to go on from, and Abigail keeps no copy of it.
+2. Read the changes after it. In Tirzah that is `log.changes(instance, position["revision"], commit=position["commit"])`.
+3. Send them with `take_up(source, changes, after=..., through=log.position(instance))`. Read `log.position` before `log.changes`, and pass its revision as `through`, so that both describe one state.
+
+Jethro saves what the changes did together with the new position. After a stop at any moment, starting again from step 1 gives the same result as if nothing had happened. If the answer was lost, the same run returns `applied: false`.
+
+- **Order.** Give `follows`, the revision this one came after, or `counted=True` where revisions are whole numbers. Jethro compares revision identifiers in no other way. Without either, `current.order_known` is false.
+- **Late or repeated.** A revision that is already known never moves the current one. A late one is kept, and asks again only if it brings evidence nobody has weighed.
+- **Delivery ids.** One id names one change. Reusing it for other content raises `delivery.conflict`.
+- **`feed.position`.** The run does not start where the last one ended. Read `feed` again.
+- **`PositionLost` from Tirzah.** The log was restored, or replaced by another. Do not compare revision numbers to find this out, because a restored log can grow past the old number. Call `reconcile(source, current, position=...)` with the present revision of each thing. `unapplied` shows the difference first, and changes nothing.
+- **After a restore, do not use a revision identifier again for other content.** Jethro cannot see that the content differs. Identifiers taken from the content avoid this.
+
+`tests/fixtures/mind.py` is a complete consumer in about 100 lines. `tests/test_recovery.py` stops it between the two commits, during Jethro's, and after it.
+
+### From `jethro.public.v2` or `v3`
+
+| Before | Now |
+|---|---|
+| a result with no intent answered for every intent | it is `uncertain` for each; use `intents` or `holds_everywhere_because` |
+| `reference_changed` took the last delivery as current | `follows` or `counted` gives the order; the result has `what` and `current` |
+| the same evidence in new words asked again | it does not; `changed_understanding` does |
+| `confirm` settled every ground | it still does, unless `resolves` names some |
+| `abigail:memory:u-1@2` | `abigail:mind-3f9a21c4/memory/u-1@2`; the old form is read, without an instance |
+| `held["realisations"][task]` from the store | `realisation(task, intent=...)`, `navigate`, or `look_up` |
+
 Answers to the points Abigail's own notes leave to settle:
 
 - **Circles.** Jethro stores a circle of waiting tasks and reports it. Abigail can go on refusing one among its questions.
-- **Origin.** `rest_on(kind="arises_from")` holds `abigail:question:agenda:cbo:17@3` unchanged, and survives rewording of the task.
+- **Origin.** `rest_on(kind="arises_from")` holds the question's own reference, and survives rewording of the task.
 - **One store or two.** Either. References carry exact revisions and do not need a shared store.
 - **Who Abigail is.** One digital participant for each mind, bound by the host as the `Caller`.
 
@@ -58,7 +98,9 @@ Noah can show Jethro without knowing how it stores anything. Three read-only doc
 - `navigate` — a card with typed identifiers for the task's intents, outcomes, participants, processes, evidence and related tasks, which are the links to follow
 - `explain` — the answers a person asks for
 
-A view should keep a recommendation visibly different from a commitment, show a reconsidered outcome as a question rather than a failure, and show the reason beside the state.
+`look_up` opens any typed reference a card contains, and names the owner of what is not here.
+
+A view should show an `uncertain` outcome as a question to a person, not as done or to be done. It should keep a recommendation visibly different from a commitment, show a reconsidered outcome as a question rather than a failure, and show the reason beside the state.
 
 Process identifiers are Deborah's: `definition_id`, `plan_id`, `steps`. Intent identifiers may be the same as an SCL Intent's. Jethro does not check that the SCL model has one.
 

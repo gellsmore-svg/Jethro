@@ -31,8 +31,8 @@ def main() -> dict:
             mind.relate("serves_intent", name, "intent-publish", reason="The paper contains it.")
             mind.relate("serves_intent", name, "intent-archive", reason="The archive contains it.")
             mind.set_pertinence(name, scope="*", status="pertinent", because="Both purposes use it.")
-        mind.rest_on("task-check", "abigail:memory:claim-8@1", because="It takes this as given.")
-        mind.rest_on("task-summary", "scl:requirement:paper::plain-words@1", because="It has to meet this.")
+        mind.rest_on("task-check", "abigail/memory/claim-8@1", because="It takes this as given.")
+        mind.rest_on("task-summary", "scl:paper/requirement/plain-words@1", because="It has to meet this.")
         mind.propose_for("task-check", "participant-ada", because="Ada knows the data.")
 
     # Ada and the mind both take it on and work together. One result comes from both.
@@ -50,13 +50,13 @@ def main() -> dict:
     ada.record_realisation("task-summary", summary="Written.", because="It is complete.")
 
     # Two pieces of evidence arrive in the same words, and one of them arrives twice.
-    for evidence in ("ed:note:n-1@1", "ed:note:n-2@1", "ed:note:n-1@1"):
+    for evidence in ("ed/note/n-1@1", "ed/note/n-2@1", "ed/note/n-1@1"):
         changed = call(mind, "reference_changed", {
-            "reference": "abigail:memory:claim-8@2", "because": "A source was withdrawn.",
+            "reference": "abigail/memory/claim-8@2", "because": "A source was withdrawn.",
             "evidence": [evidence], "intent": "intent-publish",
         })["result"]
     # A requirement changes too, for everyone.
-    mind.reference_changed("scl:requirement:paper::plain-words@2", because="The reading age was lowered.")
+    mind.reference_changed("scl:paper/requirement/plain-words@2", because="The reading age was lowered.")
 
     # Looked at again for the archive only. The question asked for publishing stays open.
     ada.confirm("task-summary", because="The archive has no reading age.", intent="intent-archive")

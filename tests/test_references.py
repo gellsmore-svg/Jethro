@@ -7,8 +7,9 @@ import json
 import pytest
 
 from jethro import JethroError, Ref
+from jethro.refs import read_ref, reference_id
 
-BELIEF = "abigail:belief:agenda:cbo:17"
+BELIEF = "abigail/belief/agenda:cbo:17"
 
 
 @pytest.fixture
@@ -28,32 +29,33 @@ def held(engine):
 
 
 @pytest.mark.parametrize("ref", [
-    Ref("abigail", "belief", "agenda:cbo:17"), Ref("scl", "requirement", "jethro::requirement-x", "9a0e3a27"),
+    Ref("abigail", "belief", "agenda:cbo:17"), Ref("scl", "requirement", "requirement-x", "9a0e3a27", "jethro"),
     Ref("ed", "witness", "50% @ page 3", "2"), Ref("deborah", "definition", "ab" * 32),
 ])
 def test_a_reference_survives_text_and_json(ref):
     assert Ref.of(str(ref)) == ref
-    assert Ref.of({"owner": ref.owner, "kind": ref.kind, "identifier": ref.identifier, "revision": ref.revision}) == ref
-    assert Ref.of(ref).record_id == Ref(ref.owner, ref.kind, ref.identifier, "other").record_id
+    assert read_ref(str(ref)) == read_ref(ref.to_dict()) == read_ref(ref) == ref
+    assert reference_id(ref) == reference_id(ref.at("other"))
 
 
 @pytest.mark.parametrize("bad", ["", "abigail:belief", "Abigail:belief:x", "a:b: ", {"owner": "a"}, 7, "a:b:x@",
+                                 "abigail/belief", "Abigail/belief/x", "a/b/x@", {"authority": "a"},
                                  {"owner": "a", "kind": "b", "identifier": "x", "extra": 1}])
 def test_a_malformed_reference_is_refused(bad):
     with pytest.raises(JethroError) as raised:
-        Ref.of(bad)
+        read_ref(bad)
     assert raised.value.code == "reference.shape"
 
 
 def test_a_changed_understanding_reaches_the_work_that_rests_on_it(held):
-    found = held.reference_changed(f"{BELIEF}@2", because="Most readers do not know it.", evidence=["ed:survey:s-4@1"])
+    found = held.reference_changed(f"{BELIEF}@2", because="Most readers do not know it.", evidence=["ed/survey/s-4@1"])
     assert {note["task_id"] for note in found["reconsiderations"]} == {"task-a", "task-b"}
     # Nothing was concluded for the open task, but the reason for doing it may have changed.
     assert found["not_realised"] == ["task-open"]
     seen = held.explain("task-b")["being_reconsidered"][0]
     reference_id = held.navigate("task-a")["references"][0]["reference_id"]
     assert seen["path"] == [reference_id, "task-a", "task-b"]
-    assert seen["evidence"] == ["ed:survey:s-4@1"] and seen["origin"] == f"{BELIEF}@2"
+    assert seen["evidence"] == ["ed/survey/s-4@1"] and seen["origin"] == f"{BELIEF}@2"
     text = held.project("reconsideration")["items"][1]["reasons"][0]["text"]
     assert f"relies on {BELIEF}@2, which changed: Most readers do not know it." in text
     rests = held.explain("task-a")["rests_on"][0]
@@ -70,8 +72,10 @@ def test_a_changed_understanding_reaches_the_work_that_rests_on_it(held):
 def test_the_same_change_arrives_once_and_further_evidence_joins(held):
     first = held.reference_changed(f"{BELIEF}@2", because="Corrected.", evidence=["e-1"], delivery_id="abigail-41")
     before = held.store.load()
-    assert held.reference_changed(f"{BELIEF}@2", because="Corrected.", evidence=["e-1"], delivery_id="abigail-41") == first
-    assert held.reference_changed(f"{BELIEF}@2", because="Corrected.", evidence=["e-1"]) == first
+    assert first["what"] == "asked"
+    for delivery in ({"delivery_id": "abigail-41"}, {}):
+        again = held.reference_changed(f"{BELIEF}@2", because="Corrected.", evidence=["e-1"], **delivery)
+        assert again == {**first, "what": "repeated"}
     assert held.store.load() == before
     again = held.reference_changed(f"{BELIEF}@3", because="Corrected.", evidence=["e-2"])
     assert [note["evidence"] for note in again["reconsiderations"]] == [["e-1", "e-2"]] * 2
@@ -81,15 +85,18 @@ def test_the_same_change_arrives_once_and_further_evidence_joins(held):
 def test_a_change_can_matter_to_one_intent_only(held):
     held.reference_changed(f"{BELIEF}@2", because="Not true of customers.", intent="intent-ship")
     assert held.realisation("task-b", intent="intent-ship")["status"] == "under_reconsideration"
-    assert held.realisation("task-b", intent="intent-archive")["status"] == "realised"
+    assert held.realisation("task-b", intent="intent-archive")["status"] == "uncertain"
     held.confirm("task-a", because="Customers are told.", intent="intent-ship")
-    assert held.realisation("task-b", intent="intent-ship")["status"] == "realised"
+    assert held.realisation("task-a", intent="intent-ship")["status"] == "realised"
+    # B no longer needs a look. Whether its general result suffices for shipping was never said.
+    assert held.realisation("task-b", intent="intent-ship")["status"] == "uncertain"
 
 
 def test_what_no_task_refers_to_touches_nothing(held):
     before = held.store.load()
-    found = held.reference_changed("abigail:belief:unknown@2", because="Corrected.")
-    assert found == {"reference": "abigail:belief:unknown@2", "known": False, "reconsiderations": [], "not_realised": []}
+    found = held.reference_changed("abigail/belief/unknown@2", because="Corrected.")
+    assert found == {"reference": "abigail/belief/unknown@2", "known": False, "what": "unknown", "current": None,
+                     "may_be": [], "reconsiderations": [], "not_realised": []}
     assert held.store.load() == before
 
 
@@ -126,11 +133,11 @@ print(json.dumps(analyse_impact(loaded, "requirement-a", "contract")["affected"]
     assert run.returncode == 0, run.stderr
     affected = json.loads(run.stdout)
     assert affected == ["requirement-b"]
-    held.rest_on("task-c", "scl:requirement:product::requirement-b", because="It implements it.")
+    held.rest_on("task-c", "scl:product/requirement/requirement-b", because="It implements it.")
     touched = [
         note["task_id"] for name in affected
         for note in held.reference_changed(
-            f"scl:requirement:product::{name}", because="requirement-a changed.")["reconsiderations"]
+            f"scl:product/requirement/{name}", because="requirement-a changed.")["reconsiderations"]
     ]
     assert touched == ["task-c"]
 
@@ -152,7 +159,7 @@ print(json.dumps(analyse_impact(loaded, "requirement-a", "contract")["affected"]
     reached = [item["entity_id"] for item in log.reach("mind", changed, [("grounded_on", "in")])["items"]]
     touched = {
         note["task_id"] for name in reached
-        for note in held.reference_changed(f"abigail:belief:{name}", because="A reading changed.",
+        for note in held.reference_changed(f"abigail/belief/{name}", because="A reading changed.",
                                            delivery_id=f"mind-{seen + 1}-{name.replace(':', '-')}")["reconsiderations"]
     }
     assert touched == {"task-a", "task-b"}

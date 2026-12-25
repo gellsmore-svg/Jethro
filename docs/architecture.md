@@ -1,18 +1,36 @@
 # Architecture
 
-Jethro 0.4.0 is a Python library and a command-line interface. It has no runtime dependencies. Deborah, Tirzah and Keturah are optional imports. Jethro uses their public contracts at the revisions in `suppliers.lock.json`. It does not modify Abigail, and it does not integrate into Abigail's runtime.
+Jethro 0.5.0 is a Python library and a command-line interface. It needs Keturah for the shared reference contract, which has no dependencies of its own. Deborah and Tirzah are optional imports. Jethro uses their public contracts at the revisions in `suppliers.lock.json`. It does not modify Abigail, and it does not integrate into Abigail's runtime.
 
 The normative split with SCL, Abigail, Deborah, Hoglah and Tirzah is in [responsibility-boundary.md](responsibility-boundary.md).
 
 ## Workspace
 
-One workspace is schema `jethro.workspace.v4`. The collections are tasks, participants, intents, outcomes, circumstances, references, results, relationships, pertinences, executions, realisations, conditions, definitions, runs, recurrences, deliveries, dissonances, reconsiderations, grounds, archives and events.
+One workspace is schema `jethro.workspace.v5`. The collections are tasks, participants, intents, outcomes, circumstances, references, known revisions, instances, results, relationships, pertinences, executions, realisations, conditions, definitions, runs, recurrences, deliveries, feeds, dissonances, reconsiderations, grounds, archives and events.
 
 A task and its realisation are different records with different identities. The realisation holds the current standing and names its latest evidence. Its history is the events and results that refer to it, so no record contains a copy of the records before it. An event names records by identity, with their state and wording at that point.
 
 An operation is one saved change. `Engine.batch` makes several operations one saved change. If an operation raises, or its save is refused, the workspace is put back as it was.
 
-A task has an id, a statement, a basis (`stated`, `inferred` or `recommended`), an origin note, and timestamps. It has no status field, no priority and no due date. `created_at` is provenance. The id matches `[A-Za-z][A-Za-z0-9_-]{0,79}`.
+A task has an id, a statement, a `revision` that counts its wordings, a basis (`stated`, `inferred` or `recommended`), an origin note, and timestamps. It has no status field, no priority and no due date. `created_at` is provenance. The id matches `[A-Za-z][A-Za-z0-9_-]{0,79}`.
+
+### Which task is meant
+
+A task is its id. Two tasks can be worded alike, and one task can be reworded without becoming another. Jethro compares recorded facts and never concludes from them, or from wording, that two tasks are one.
+
+`task_candidates` lists the tasks that share a wording, an earlier wording, an outcome or a reference with the work described, and says what differs. `establish_task` then records the caller's judgement, its `identity`:
+
+| `identity` | What is recorded |
+|---|---|
+| `same` | nothing about the task; only that it was judged |
+| `extends` | the same task, pertinent in another context too |
+| `proposes` | the same task, suggested to another participant |
+| `reopens` | the same task, taken up again |
+| `distinct` | another task |
+| `follows`, `supersedes` | another task, and how it relates to the first |
+| `uncertain` | another task, with `may_be_same_as` to the first |
+
+Without an `identity`, a new task is recorded only when there are no candidates. Otherwise nothing is recorded and the answer is `undecided`. `settle_identity` later resolves an uncertain pair. What one person undertook or concluded is not carried to the other task.
 
 `Engine` records facts. It does not invent tasks, call a model, or start work because a recommendation exists. Every change that alters meaning takes a non-empty reason. Events are append-only.
 
@@ -28,9 +46,9 @@ Process structure is not dependency. `conditional_branch` and `iterates_with` re
 
 A blocking cycle is stored and reported, and it is not deleted. The path and the relationship ids stay on a dissonance record with status `unresolved`. Retiring an edge in the path marks that dissonance `retired_edge`. An inactive edge, an `iterates_with` link, a `conditional_branch`, and a non-blocking `enables` are not treated as deadlocks.
 
-`rests_on` records that a task's outcome relies on something another component owns, such as an understanding, a decision or a requirement. `about` and `arises_from` relate the two without reliance. The thing is named by a reference and is never copied. See [reconsideration.md](reconsideration.md).
+`rests_on` records that a task's outcome relies on something another component owns, such as an understanding, a decision or a requirement. `about` and `arises_from` relate the two without reliance. The thing is named by a reference and is never copied. A reliance, on a reference or on another task, can be narrowed to `aspects` of the thing and `within` a context. See [reconsideration.md](reconsideration.md).
 
-The other kinds are purpose (`serves_intent`, `contributes_to_outcome`, `arises_from`), commitment (`proposed_for`, `undertaken_by`), contribution (`contributes_as`), realisation (`realised_by`, `evidenced_by`), pertinence (`becomes_pertinent_when`, `reopens_when`), succession (`succeeds`) and recurrence (`instance_of`).
+The other kinds are purpose (`serves_intent`, `contributes_to_outcome`, `arises_from`), commitment (`proposed_for`, `undertaken_by`), contribution (`contributes_as`), realisation (`realised_by`, `evidenced_by`), pertinence (`becomes_pertinent_when`, `reopens_when`), succession (`succeeds`), recurrence (`instance_of`) and identity (`may_be_same_as`, `same_as`, `distinct_from`).
 
 ## Pertinence
 
@@ -74,7 +92,9 @@ Four records answer four questions:
 - **Is it enough, and for what?** A standing for one context, which names the result. `record_sufficiency` writes it. `record_realisation` writes the result and the standing together.
 - **Is more work pertinent?** An assessment, which none of the others changes.
 
-A standing recorded for no particular context answers every context, unless a more specific question is open. A standing recorded for one intent says nothing about another, and the task remains to be done there.
+A standing recorded for one intent says nothing about another, and the task remains to be done there. A standing recorded for no intent holds in general. For a particular intent it is `uncertain`: a result exists, and nobody has said that it suffices there. An uncertain task is not actionable, because the work may be done, and what depends on it waits and says why.
+
+One judgement can cover more: `intents` lists several, and `holds_everywhere_because` says why the result settles every one.
 
 Reopening a task keeps the earlier realisation and makes the current standing subject to reconsideration. The task is actionable again. The historical evidence remains. A successor task and a recurring instance are new identities. `succeed` does not mark the earlier task superseded. `supersede` is explicit.
 
@@ -90,23 +110,28 @@ A reconsideration belongs to a participant, an intent, circumstances, or none of
 
 Reliance follows active blocking relationships, from prerequisite to dependent. A non-blocking `enables` does not carry it. A blocking relationship whose detail has `reliance: order_only` makes the dependent wait and does not carry reconsideration, because the dependent's outcome does not use the prerequisite's. A dependent that was never realised has nothing to reconsider, and a realised task beyond it is still reached.
 
-What was asked, by whom and on what evidence is a ground, and a ground never changes. A notice refers to its grounds, and names its context, its origin and the way it was reached. A task has at most one open notice for one origin and context, whichever of several paths lead to it, so cycles and diamonds end. Further evidence joins the open notices as another ground, even in the same words. It adds no other notice, except on a task that had already been settled. The same words with evidence that was already given add nothing. The same words with no evidence are a repeat only while the question is open. Where that matters, give a `delivery_id`: it is applied once, and reusing it for something else raises `delivery.conflict`.
+What was asked, by whom and on what evidence is a ground, and a ground never changes. A notice refers to its grounds, and names its context, its origin and the way it was reached. A task has at most one open notice for one origin and context, whichever of several paths lead to it, so cycles and diamonds end. Further evidence joins the open notices as another ground, even in the same words. It adds no other notice, except on a task that had already been settled.
+
+Evidence that was already given asks nothing new, in the same words or in others. The other words are kept as a restatement. Jethro does not read them, so the component that does can say otherwise: `changed_understanding` says why the same evidence now means something else, and `restates` says that other evidence comes to the same as an earlier ground.
+
+The same words with no evidence are a repeat only while the question is open. Where that matters, give a `delivery_id`: it is applied once, and reusing it for something else raises `delivery.conflict`.
 
 A decision settles the question asked in the same context:
 
 - A result for one intent leaves the questions asked for other intents open.
 - A question asked in general can be settled for one intent. It stays open for the rest, and the notice records the settlement.
-- A decision with no context settles only questions asked in general. To settle the particular ones too, `holds_everywhere_because` has to say why the result applies to all of them.
+- A decision that `resolves` some of the grounds leaves the others open.
+- A decision with no context settles only questions asked in general, and not for an intent that has a judgement of its own. To settle the particular ones too, `holds_everywhere_because` has to say why the result applies to all of them.
 
 A notice closes in one of three ways:
 
 - `answered` — a new result was judged sufficient in that context. Tasks that rely on it keep their notices, because the result they relied on has been replaced.
 - `confirmed` — `confirm` records that the existing realisation still suffices.
-- `withdrawn` — every path from the origin now passes through a confirmed task, or the task was superseded.
+- `withdrawn` — every path from the origin now passes through a confirmed task, or the task was superseded. This is worked out for each ground, so an answer upstream removes only the reason it answers.
 
 Reconsideration does not create a task. `succeed` does, when the work is different work.
 
-Standing labels can apply together. They are not one state machine. They include potentially pertinent, pertinent, recommended, undertaken, ready to begin, currently in progress, paused, waiting on dependency, deferred, subject to reconsideration, realised, unnecessary and superseded.
+Standing labels can apply together. They are not one state machine. They include potentially pertinent, pertinent, recommended, undertaken, ready to begin, currently in progress, paused, waiting on dependency, deferred, subject to reconsideration, realised, sufficiency uncertain, unnecessary and superseded.
 
 The attention view shows what needs a participant now, rather than everything related to that participant.
 
@@ -126,10 +151,10 @@ Retiring an event condition stops its later effect and keeps the historical reco
 
 `JsonStore` is the standalone store: an append-only journal, or memory when no path is given. A save that was based on an older revision is refused. `TirzahStore` keeps the workspace in a Tirzah record log. The authoritative Tirzah record is an append-only JSONL log, and the SQLite file is a derived index. The standalone journal remains usable without Tirzah. See [persistence.md](persistence.md).
 
-`build_manifest` uses Keturah's manifest contract when that package imports, and the same dictionary shape otherwise. The manifest is for discovery. It is not an MCP server and it does not authorise a call.
+`build_manifest` uses Keturah's manifest contract. The manifest is for discovery. It is not an MCP server and it does not authorise a call.
 
 ## Public surface
 
-Callers that should not import internals use `Engine`, `JethroError`, `jethro.projection.v2`, `jethro.navigation.v2`, `jethro.explanation.v1`, and `jethro contract` (`jethro.public.v3`). `jethro.call` is the same surface as JSON. See [navigation.md](navigation.md).
+Callers that should not import internals use `Engine`, `JethroError`, `jethro.projection.v2`, `jethro.navigation.v2`, `jethro.explanation.v1`, and `jethro contract` (`jethro.public.v4`). `jethro.call` is the same surface as JSON. See [navigation.md](navigation.md).
 
 Abigail's later integration boundary is this public surface, described in [integration.md](integration.md). Abigail may supply an inferred task and an event. Jethro assigns no authority from that input. This version does not call Abigail.

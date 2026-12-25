@@ -5,7 +5,9 @@ These dictionaries describe the public JSON. They are not a second task model.
 
 from __future__ import annotations
 
-SCHEMA_VERSION = "jethro.public.v3"
+from jethro.refs import REFERENCE_CONTRACT
+
+SCHEMA_VERSION = "jethro.public.v4"
 
 NAVIGATION_FIELDS = (
     "schema",
@@ -67,20 +69,25 @@ EXPLANATION_FIELDS = (
 # What a digital participant or a navigator needs, and the Engine methods that do it.
 # ``asserts`` is what the call records. Anything it does not say is not implied.
 CAPABILITIES = (
-    ("discover_tasks", ("project", "compare"), None),
-    ("navigate_tasks", ("get_task", "navigate", "explain", "traverse", "dependencies", "history", "realisation"), None),
+    ("discover_tasks", ("project", "compare", "task_candidates"), None),
+    ("navigate_tasks", ("get_task", "navigate", "explain", "traverse", "dependencies", "history", "realisation",
+                        "look_up", "task_at", "feed", "unapplied", "changes"), None),
     ("establish_people_and_purposes", ("add_participant", "add_intent", "add_outcome", "add_circumstance"), None),
     ("establish_task", ("add_task", "revise_statement", "relate", "retire_relationship", "set_pertinence"),
      "The task exists on the stated basis. Nobody has undertaken it."),
-    ("relate_elsewhere", ("rest_on",),
+    ("say_which_task", ("establish_task", "settle_identity"),
+     "Whether work is a task that exists, or one of its own. The caller judges. Doubt is kept as doubt."),
+    ("relate_elsewhere", ("rest_on", "state_instance", "state_history"),
      "The task relies on, is about, or arose from something another component owns. It is not copied."),
+    ("follow_changes", ("take_up", "reconcile"),
+     "What another component changed was taken up here, as far as the position named, and once."),
     ("recommend_task", ("propose_for",), "A recommendation. It is not that participant's commitment."),
     ("undertake_task", ("undertake", "release", "begin", "pause", "resume", "finish"),
      "This participant's own commitment and execution. A digital mind records only its own."),
     ("record_evidence", ("record_process_run", "record_result"),
      "What was run, or what work produced and what supports it. Not that the outcome holds."),
     ("judge_sufficiency", ("record_sufficiency", "record_realisation"),
-     "A result suffices in the context named, and in no other."),
+     "A result suffices for what is named. For any other intent it is uncertain whether it does."),
     ("reconsider_task", ("reconsider", "reference_changed", "reopen", "confirm", "add_condition", "cancel_condition",
                          "apply_event"),
      "A realisation may no longer suffice in a context. The realisation stays recorded."),
@@ -93,7 +100,7 @@ READS = frozenset(name for group, names, _ in CAPABILITIES[:2] for name in names
 PROJECTION_FIELDS = ("schema", "view", "participant", "intent", "circumstances", "narrowed_by", "total", "items")
 
 PROJECTED_TASK_FIELDS = (
-    "schema", "task_id", "ref", "statement", "basis", "reasons", "distinctions", "standing", "actionability",
+    "schema", "task_id", "ref", "revision", "statement", "basis", "reasons", "distinctions", "standing", "actionability",
     "aspects", "by_intent", "factors",
 )
 
@@ -109,6 +116,7 @@ ASPECTS = (
     "in progress",
     "blocked",
     "realised",
+    "sufficiency uncertain",
     "requires reconsideration",
     "no longer pertinent",
 )
@@ -128,6 +136,7 @@ VIEWS = (
     "waiting",
     "blocked",
     "realised",
+    "uncertain",
     "deferred",
     "reconsideration",
     "unnecessary",
@@ -139,6 +148,7 @@ VIEWS = (
 def public_contract() -> dict:
     return {
         "schema": SCHEMA_VERSION,
+        "references": REFERENCE_CONTRACT,
         "views": list(VIEWS),
         "navigation_fields": list(NAVIGATION_FIELDS),
         "projection_fields": list(PROJECTION_FIELDS),
@@ -160,13 +170,17 @@ def public_contract() -> dict:
             "A process run recorded as evidence does not set actionability or realisation.",
             "Current outcome standing is separate from historical realisation.",
             "A result that suffices for one intent does not answer a question asked for another.",
-            "The same wording with new evidence is new. The same evidence and wording again is not.",
+            "A result judged sufficient without naming an intent is uncertain for each particular one.",
+            "New evidence asks again. Evidence already given does not, in any words, unless the caller says that its meaning changed.",
+            "An answer settles the grounds it was given for. Other grounds stay open, here and in what relies on this.",
+            "The order of a reference's revisions is what its owner stated. Arrival order and identifiers say nothing.",
+            "Equal wording does not make two tasks one, and rewording does not make one task two.",
             "A caller is bound by the host that opens the engine. No request can name its own caller.",
-            "A reference is written owner:kind:identifier@revision. Jethro keeps no copy of what it names.",
+            "A reference is written authority:instance/kind/identifier@revision (keturah.reference.v1). It gives no permission, and Jethro keeps no copy of what it names.",
             "factors lists what bears on relative priority. It is not a ranking.",
             "Reconsideration is contextual. It is not invalidation, and it names its reason, origin and path.",
             "A save based on an older revision raises store.conflict. Read again and repeat the operation.",
-            "apply_event with a delivery_id is applied once, however often it is delivered.",
+            "A change with a delivery_id is applied once, however often it is delivered. The id is refused for other content.",
             "Dates are not required. created_at on a task is provenance, not a deadline.",
             "Qualitative respects may use intentionality, consequentiality, dissonance, substantiation and discriminating_potential. They are not scores.",
         ],

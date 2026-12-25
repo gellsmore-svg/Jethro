@@ -11,11 +11,12 @@ def test_manifest_names_the_public_operations():
     manifest = build_manifest()
     assert manifest["schema_version"] == "1.0"
     assert manifest["product"] == "jethro"
-    assert manifest["version"] == "0.4.0"
+    assert manifest["version"] == "0.5.0"
     names = [item["name"] for item in manifest["capabilities"]]
     assert names == [
         "inspect_task", "project_tasks", "relate_tasks", "record_commitment", "record_realisation",
-        "explain_task", "reconsider_task", "report_change",
+        "explain_task", "reconsider_task", "report_change", "identify_task",
+        "take_up_changes",
     ]
     for item in manifest["capabilities"]:
         assert "." not in item["name"]
