@@ -6,7 +6,12 @@ It is not a task list, a workflow engine, a calendar, or a job queue. A recommen
 
 The name recalls Jethro's advice in Exodus 18: distribute the work, and do not make one person the only judge of every case.
 
-This repository is usable on its own. It can later sit in the Abigail suite. It does not import Abigail, and this version does not integrate into Abigail's runtime. Every supplier revision it is tested with is on its own `main` branch.
+Jethro is usable on its own and is also a supplier of [Abigail](https://github.com/gellsmore-svg/Abigail), which uses it to record and project the work that arises from understanding. [Noah](https://github.com/gellsmore-svg/Noah) presents that work and its relationships in a person's browser. Jethro does not import Abigail or Noah, call a model, or execute the work itself.
+
+- **Use it as part of a Digital Mind:** [download the public Windows or Linux distribution](https://github.com/gellsmore-svg/Noah/releases). It includes the pinned Jethro revision and the rest of the mind's runtime.
+- **Use it independently:** follow the developer installation below. Read the [integration contract](docs/integration.md) for consumers and the [supplier lock](suppliers.lock.json) for the exact revisions tested here.
+
+The consumer chooses what a task means and why it is pertinent. Jethro preserves its identity, relationships, participant-specific recommendations and commitments, execution state, results, and reasons for reconsideration.
 
 ## Install
 
@@ -68,7 +73,7 @@ The library entry is `jethro.Engine`. Errors are `jethro.JethroError` with a sta
 - `docs/report-0.5.md` — what 0.5 did, measured results, limits and open questions; earlier reports are beside it
 - `benchmarks/run.py` — measures both stores; `benchmarks/results-0.5.0.json` is one run
 - `suppliers.lock.json` — the Deborah, Tirzah and Keturah revisions the integration tests import
-- `docs/navigation.md` — cards and projections for a future navigator
+- `docs/navigation.md` — cards and projections for a navigator
 - `examples/shape-specification.cairn.md` — the process the demonstration binds
 - `knowledge/` and `.scl/` — the product IOMR. The working model is proposal `proposal-e5c02ff6d7ed1908160a2de5`, which validates. It records what this version does and what is still open. Approval is optional and is not waited for.
 
