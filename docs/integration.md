@@ -1,6 +1,6 @@
 # Integration contract
 
-This is what Abigail, and later Noah, can rely on. Neither is integrated in this version. Jethro does not import them, call a model or run on its own.
+This is the consumer contract used to integrate Jethro with Abigail and Noah. Abigail consumes a pinned Jethro revision and Noah presents the resulting projections through Abigail. Jethro does not import either product, call a model or run work on its own. The examples and migration notes below document the development of that contract.
 
 `jethro contract` prints the machine-readable form, `jethro.public.v4`. Within that version, fields may be added and are not removed or given another meaning.
 
