@@ -2,7 +2,18 @@
   "metamodel": "iomr-evolved",
   "metamodelVersion": "2.0.0",
   "model": "knowledge",
-  "sources": [],
+  "sources": [
+    {
+      "alias": "jethro-m50-t-20261228",
+      "path": "tests/test_priority.py",
+      "ref": "66bbbed051cdb363fd63aa76137e2d486d7c92a3"
+    },
+    {
+      "alias": "jethro-m50-d-20261228",
+      "path": "docs/priority.md",
+      "ref": "66bbbed051cdb363fd63aa76137e2d486d7c92a3"
+    }
+  ],
   "expect": [],
   "model_id": "jethro"
 }

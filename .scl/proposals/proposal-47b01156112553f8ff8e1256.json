@@ -1,0 +1,251 @@
+{
+  "title": "Jethro: An order of work with its reasons",
+  "changes": [
+    {
+      "op": "declare_source",
+      "source": {
+        "alias": "jethro-m50-t-20261228",
+        "path": "tests/test_priority.py",
+        "ref": "66bbbed051cdb363fd63aa76137e2d486d7c92a3"
+      }
+    },
+    {
+      "op": "declare_source",
+      "source": {
+        "alias": "jethro-m50-d-20261228",
+        "path": "docs/priority.md",
+        "ref": "66bbbed051cdb363fd63aa76137e2d486d7c92a3"
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "intent-work-that-stays-pertinent",
+        "type": "Intent",
+        "name": "Keep work pertinent as understanding changes",
+        "description": "Tasks matter because of what they serve and what is understood. Both change, and what goes first has to be able to change with them, for reasons that can be read.",
+        "status": "planned",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "Written by Claude Opus 5.6 from the cited documents and tests, under the mandate of 28 December 2026 for the next tranche of the Digital Mind.",
+          "evidence": [
+            "jethro-m50-t-20261228:tests/test_priority.py#test_what_nothing_tells_apart_is_not_ranked",
+            "jethro-m50-t-20261228:tests/test_priority.py#test_the_order_belongs_to_a_context"
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "outcome-reasoned-order",
+        "type": "Outcome",
+        "name": "An order of work with its reasons",
+        "description": "A participant can see what goes before what in a context, why, and which of those judgements no longer hold.",
+        "status": "implemented",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "Written by Claude Opus 5.6 from the cited documents and tests, under the mandate of 28 December 2026 for the next tranche of the Digital Mind.",
+          "measure": "Every place in the order can be traced to a recorded judgement or dependency, and what is not told apart is shown as such.",
+          "evidence": [
+            "jethro-m50-t-20261228:tests/test_priority.py#test_what_nothing_tells_apart_is_not_ranked",
+            "jethro-m50-t-20261228:tests/test_priority.py#test_the_order_belongs_to_a_context"
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "type": "delivers",
+        "from": "outcome-reasoned-order",
+        "to": "intent-work-that-stays-pertinent",
+        "rationale": "The outcome is an observable part of this purpose.",
+        "id": "outcome-reasoned-order-delivers-intent-work-that-stays-pertinent"
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "system-jethro",
+        "type": "System",
+        "name": "Jethro",
+        "description": "Jethro as a product with a contract of its own.",
+        "status": "implemented",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "Written by Claude Opus 5.6 from the cited documents and tests, under the mandate of 28 December 2026 for the next tranche of the Digital Mind.",
+          "evidence": [
+            "jethro-m50-t-20261228:tests/test_priority.py#test_what_nothing_tells_apart_is_not_ranked",
+            "jethro-m50-t-20261228:tests/test_priority.py#test_the_order_belongs_to_a_context"
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "system-consumer",
+        "type": "System",
+        "name": "Consuming cognitive system",
+        "description": "Any system that uses this product through its published contract. Abigail is one.",
+        "status": "implemented",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "Written by Claude Opus 5.6 from the cited documents and tests, under the mandate of 28 December 2026 for the next tranche of the Digital Mind.",
+          "evidence": [
+            "jethro-m50-t-20261228:tests/test_priority.py#test_what_nothing_tells_apart_is_not_ranked",
+            "jethro-m50-t-20261228:tests/test_priority.py#test_the_order_belongs_to_a_context"
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "model-compare-tasks",
+        "type": "Model",
+        "name": "Compare tasks in a context",
+        "description": "A consuming cognitive system records that one task goes before another in a context, with reasons in tiers. Jethro derives groups and names contradictions, lapsed judgements and what should be judged again.",
+        "status": "implemented",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "Written by Claude Opus 5.6 from the cited documents and tests, under the mandate of 28 December 2026 for the next tranche of the Digital Mind.",
+          "evidence": [
+            "jethro-m50-t-20261228:tests/test_priority.py#test_what_nothing_tells_apart_is_not_ranked",
+            "jethro-m50-t-20261228:tests/test_priority.py#test_the_order_belongs_to_a_context"
+          ]
+        },
+        "interaction": [
+          "system-system"
+        ]
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "type": "serves",
+        "from": "model-compare-tasks",
+        "to": "outcome-reasoned-order",
+        "rationale": "This interaction produces the outcome.",
+        "id": "model-compare-tasks-serves-outcome-reasoned-order"
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "type": "involves",
+        "from": "model-compare-tasks",
+        "to": "system-jethro",
+        "rationale": "It takes part in this interaction.",
+        "id": "model-compare-tasks-involves-system-jethro"
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "type": "involves",
+        "from": "model-compare-tasks",
+        "to": "system-consumer",
+        "rationale": "It takes part in this interaction.",
+        "id": "model-compare-tasks-involves-system-consumer"
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-comparison-not-score",
+        "type": "Requirement",
+        "name": "Priority is a comparison with reasons",
+        "description": "Jethro SHALL keep priority as judgements that one task goes before another for a participant, an intent or circumstances, with reasons at foundational, domain, intentional or situational tier, and SHALL keep no score. What nothing tells apart SHALL be shown together.",
+        "status": "implemented",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "Written by Claude Opus 5.6 from the cited documents and tests, under the mandate of 28 December 2026 for the next tranche of the Digital Mind.",
+          "acceptance": "Tasks without a judgement or dependency between them are in one group.",
+          "evidence": [
+            "jethro-m50-t-20261228:tests/test_priority.py#test_what_nothing_tells_apart_is_not_ranked",
+            "jethro-m50-t-20261228:tests/test_priority.py#test_the_order_belongs_to_a_context"
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "type": "specifies",
+        "from": "requirement-comparison-not-score",
+        "to": "model-compare-tasks",
+        "rationale": "Constrains this interaction.",
+        "id": "requirement-comparison-not-score-specifies-model-compare-tasks"
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-newness-is-not-worth",
+        "type": "Requirement",
+        "name": "Repetition and newness are not enough",
+        "description": "Jethro SHALL refuse a judgement whose only reasons are that something is new, often said, ready or affordable.",
+        "status": "implemented",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "Written by Claude Opus 5.6 from the cited documents and tests, under the mandate of 28 December 2026 for the next tranche of the Digital Mind.",
+          "acceptance": "Such a judgement is refused, and is accepted with a further reason of worth.",
+          "evidence": [
+            "jethro-m50-t-20261228:tests/test_priority.py#test_reasons_are_words_and_newness_is_not_worth"
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "type": "specifies",
+        "from": "requirement-newness-is-not-worth",
+        "to": "model-compare-tasks",
+        "rationale": "Constrains this interaction.",
+        "id": "requirement-newness-is-not-worth-specifies-model-compare-tasks"
+      }
+    },
+    {
+      "op": "add_record",
+      "record": {
+        "id": "requirement-judgement-reopens",
+        "type": "Requirement",
+        "name": "A judgement is reopened by what it rested on",
+        "description": "Jethro SHALL name the judgements whose cited evidence has changed or whose time is over, SHALL show contradictions without settling them, and SHALL name what is always passed over.",
+        "status": "implemented",
+        "metadata": {
+          "basis": "inferred",
+          "inference": "Written by Claude Opus 5.6 from the cited documents and tests, under the mandate of 28 December 2026 for the next tranche of the Digital Mind.",
+          "acceptance": "A change to cited evidence brings up only the judgements that cite it.",
+          "evidence": [
+            "jethro-m50-t-20261228:tests/test_priority.py#test_a_situation_passes_and_changed_evidence_reopens_only_what_cites_it",
+            "jethro-m50-t-20261228:tests/test_priority.py#test_a_circle_is_shown_and_not_settled",
+            "jethro-m50-t-20261228:tests/test_priority.py#test_what_is_always_passed_over_is_named"
+          ]
+        }
+      }
+    },
+    {
+      "op": "add_relationship",
+      "relationship": {
+        "type": "specifies",
+        "from": "requirement-judgement-reopens",
+        "to": "model-compare-tasks",
+        "rationale": "Constrains this interaction.",
+        "id": "requirement-judgement-reopens-specifies-model-compare-tasks"
+      }
+    }
+  ],
+  "base_revision": "11e1714b6dfc577fa207ebf08deb9cd9e231112961e2bf5b2a95f4d7dd2f94af",
+  "origin": "ai-inferred",
+  "author": "Claude Opus 5.6",
+  "state": "committed",
+  "id": "proposal-47b01156112553f8ff8e1256",
+  "approval": {
+    "identity": "Claude Opus 5.6, applying model content under Graham's mandate of 28 December 2026, which asks for updated product models without manual approval gates. No person reviewed the records one by one."
+  },
+  "committed_revision": "10fbf8aa2cb3b8225644289ac57c1c59fbd97d964ab4424fb12d4e48eb7bfbe1"
+}
