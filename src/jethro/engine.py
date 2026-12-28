@@ -47,6 +47,7 @@ from jethro.projection import (
     standings,
     unsettled,
 )
+from jethro import priority
 from jethro.propagation import Propagation
 from jethro.refs import evidence_key, ref_of
 from jethro.store import JsonStore
@@ -158,6 +159,8 @@ class Engine(TaskIdentity, Propagation):
             blocking = default_blocking
         elif kind != "enables" or not isinstance(blocking, bool):
             raise JethroError("relation.blocking", "only enables accepts an explicit blocking flag")
+        if kind == priority.KIND and not (detail or {}).get("reasons"):
+            raise JethroError("priority.reasons", "use prefer, which asks for the reasons")
         reliance = (detail or {}).get("reliance")
         if reliance is not None and (reliance not in RELIANCES or not blocking):
             raise JethroError("relation.reliance", f"a blocking relationship's reliance is one of {sorted(RELIANCES)}")
@@ -261,6 +264,34 @@ class Engine(TaskIdentity, Propagation):
         )
         self._save(workspace)
         return record
+
+    def prefer(
+        self, first: str, then: str, *, because: str, reasons: list[dict], participant: str | None = None, intent: str | None = None,
+        circumstances: list[str] | None = None, evidence: list[str] | None = None, holds_until: str | None = None,
+    ) -> dict:
+        """Judge that one task goes before another in one context, and why.
+
+        ``reasons`` is a list of ``{tier, weighs, because}``. See ``jethro.priority``. A judgement of the same two tasks in
+        the same context replaces the earlier one, whichever way that went, and every other judgement stays as it was.
+        """
+        self._reason(because)
+        reasons, evidence = priority.checked_reasons(reasons), _cited(evidence)
+        priority.moment(holds_until)
+        with self.batch():
+            workspace = self._load()
+            self._task(workspace, first), self._task(workspace, then)
+            _, context = self._pertinence_context(workspace, None, participant, intent, circumstances)
+            detail = {"context": context, "reasons": reasons, "evidence": evidence, "holds_until": holds_until}
+            for rel in priority.judgements(workspace):
+                if {rel["source"], rel["target"]} == {first, then} and rel["detail"]["context"] == context:
+                    if (rel["source"], rel["reason"], rel["detail"]) == (first, because, detail):
+                        return rel
+                    self.retire_relationship(rel["id"], reason=f"Judged anew: {because}")
+            return self.relate(priority.KIND, first, then, reason=because, detail=detail)
+
+    def order(self, **about) -> dict:
+        """The pertinent open tasks in one context, in groups, by what goes before what. See ``jethro.priority.order``."""
+        return priority.order(self._load(), now=about.pop("now", None) or self.clock(), **about)
 
     def propose_for(self, task_id: str, participant_id: str, *, because: str, proposed_by: str | None = None) -> dict:
         """Record a recommendation. This is not acceptance of responsibility."""
@@ -1870,7 +1901,7 @@ class Engine(TaskIdentity, Propagation):
                 self._require(workspace, "references", value)
             return
         if kind in {"depends_on", "enables", "part_of", "conditional_branch", "iterates_with", "succeeds",
-                    "may_be_same_as", "same_as", "distinct_from"}:
+                    "may_be_same_as", "same_as", "distinct_from", "goes_before"}:
             self._require(workspace, "tasks", value)
             return
         if kind == "instance_of":

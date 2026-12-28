@@ -1,1 +1,51 @@
-[]
+[
+  {
+    "type": "delivers",
+    "from": "outcome-reasoned-order",
+    "to": "intent-work-that-stays-pertinent",
+    "rationale": "The outcome is an observable part of this purpose.",
+    "id": "outcome-reasoned-order-delivers-intent-work-that-stays-pertinent"
+  },
+  {
+    "type": "serves",
+    "from": "model-compare-tasks",
+    "to": "outcome-reasoned-order",
+    "rationale": "This interaction produces the outcome.",
+    "id": "model-compare-tasks-serves-outcome-reasoned-order"
+  },
+  {
+    "type": "involves",
+    "from": "model-compare-tasks",
+    "to": "system-jethro",
+    "rationale": "It takes part in this interaction.",
+    "id": "model-compare-tasks-involves-system-jethro"
+  },
+  {
+    "type": "involves",
+    "from": "model-compare-tasks",
+    "to": "system-consumer",
+    "rationale": "It takes part in this interaction.",
+    "id": "model-compare-tasks-involves-system-consumer"
+  },
+  {
+    "type": "specifies",
+    "from": "requirement-comparison-not-score",
+    "to": "model-compare-tasks",
+    "rationale": "Constrains this interaction.",
+    "id": "requirement-comparison-not-score-specifies-model-compare-tasks"
+  },
+  {
+    "type": "specifies",
+    "from": "requirement-newness-is-not-worth",
+    "to": "model-compare-tasks",
+    "rationale": "Constrains this interaction.",
+    "id": "requirement-newness-is-not-worth-specifies-model-compare-tasks"
+  },
+  {
+    "type": "specifies",
+    "from": "requirement-judgement-reopens",
+    "to": "model-compare-tasks",
+    "rationale": "Constrains this interaction.",
+    "id": "requirement-judgement-reopens-specifies-model-compare-tasks"
+  }
+]
