@@ -8,7 +8,7 @@ Each item also has:
 
 - `aspects` — what is true of the task in this context, each with its reasons: pertinent, potentially pertinent, deferred, pertinence disputed, suggested, undertaken, actionable, in progress, blocked, realised, sufficiency uncertain, requires reconsideration, no longer pertinent. Several usually hold together.
 - `by_intent` — for each intent the task serves or was assessed for: pertinence, degree, reasons, and whether the outcome holds there.
-- `factors` — what bears on its relative priority, such as degree, consequence, who waits for it, and what blocks it. Each names the record it comes from. There is no score and no order. `Engine.compare` puts the factors of several tasks side by side and says where they differ.
+- `factors` — what bears on its relative priority, such as degree, consequence, who waits for it, and what blocks it. Each names the record it comes from. There is no score. For an order, see [priority](priority.md). `Engine.compare` puts the factors of several tasks side by side and says where they differ.
 
 A view can be narrowed by `outcome`, `related_to`, `relationship`, `evidence` and `relies_on`, separately or together. `narrowed_by` repeats what was asked, and `total` counts the tasks before `limit`.
 

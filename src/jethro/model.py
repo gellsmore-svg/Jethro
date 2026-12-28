@@ -48,6 +48,8 @@ RELATION_KINDS: dict[str, tuple[str, bool, bool]] = {
     "may_be_same_as": ("identity", False, False),
     "same_as": ("identity", False, False),
     "distinct_from": ("identity", False, False),
+    # A judgement that one task matters before another in some context, with its reasons. See ``jethro.priority``.
+    "goes_before": ("priority", False, False),
 }
 
 # Abigail's accepted qualitative pertinence dimensions. Values are phrases.
